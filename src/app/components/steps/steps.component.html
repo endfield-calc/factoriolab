@@ -954,22 +954,24 @@
         @if (columnsState().link.show) {
           <td class="w-0 px-0 ps-sm-1">
             <div class="d-flex">
-              <a
-                class="text-decoration-none"
-                target="_blank"
-                routerLink="."
-                [queryParams]="step | stepHref: routerSvc.zipConfig() | async"
-              >
-                <button
-                  pButton
-                  pRipple
-                  type="button"
-                  class="p-button-text p-button-rounded"
-                  icon="fa-solid fa-arrow-up-right-from-square"
-                  [pTooltip]="'steps.openNewTabTooltip' | translate"
-                  tooltipPosition="left"
-                ></button>
-              </a>
+              @if (!step.recipeId?.startsWith('environment_run_')) {
+                <a
+                  class="text-decoration-none"
+                  target="_blank"
+                  routerLink="."
+                  [queryParams]="step | stepHref: routerSvc.zipConfig() | async"
+                >
+                  <button
+                    pButton
+                    pRipple
+                    type="button"
+                    class="p-button-text p-button-rounded"
+                    icon="fa-solid fa-arrow-up-right-from-square"
+                    [pTooltip]="'steps.openNewTabTooltip' | translate"
+                    tooltipPosition="left"
+                  ></button>
+                </a>
+              }
               @if (
                 (step.recipeId && stepsModified().recipes[step.recipeId]) ||
                 (step.itemId && stepsModified().items[step.itemId]) ||

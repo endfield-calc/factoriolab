@@ -8,6 +8,7 @@ import {
   notNullish,
   spread,
 } from '~/helpers';
+import { environmentRunIds } from '~/helpers/environment-runs';
 import { Beacon } from '~/models/data/beacon';
 import { Machine, MachineJson } from '~/models/data/machine';
 import { filterEffect, ModuleEffect } from '~/models/data/module';
@@ -690,14 +691,18 @@ export class RecipeService {
     data: Dataset,
   ): AdjustedDataset {
     const recipeIds = Array.from(settings.availableRecipeIds);
+    // Operation recipes use normal machine costs but only participate in environment constraints.
+    const runs = environmentRunIds.filter((id) => data.recipeEntities[id]);
+    const allIds = recipeIds.concat(runs);
     const adjustedRecipe = this.adjustRecipes(
-      recipeIds,
+      allIds,
       recipes,
       items,
       settings,
       data,
     );
-    this.adjustCosts(recipeIds, adjustedRecipe, recipes, settings.costs, data);
+    this.adjustCosts(allIds, adjustedRecipe, recipes, settings.costs, data);
+    for (const id of runs) finalizeRecipe(adjustedRecipe[id]);
     return this.finalizeData(recipeIds, adjustedRecipe, settings, data);
   }
 

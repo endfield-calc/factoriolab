@@ -18,4 +18,6 @@ export interface MatrixResult {
   time?: number;
   /** Total cost of solution */
   cost?: Rational;
+  /** Automatically calculated and manually fixed environment device counts. */
+  environmentRuns?: Record<string, Rational>;
 }

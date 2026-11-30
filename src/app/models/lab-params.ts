@@ -85,6 +85,8 @@ export interface LabParams {
   v10tre?: string;
   /** `Set` Locations */
   loc?: string;
+  /** Manually specified environment support equipment counts */
+  env?: string;
   /** `Rational` Cost factor */
   cfa?: string;
   /** `Rational` Cost machine */

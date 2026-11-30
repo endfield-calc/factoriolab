@@ -152,6 +152,39 @@
         </div>
       </ng-template>
     </p-orderList>
+    @if (environmentObjectives(); as environmentRuns) {
+      @if (environmentRuns.length) {
+        <div class="environment-objectives mt-2">
+          <p class="mb-2">{{ 'objectives.environmentLayout' | translate }}</p>
+          @for (run of environmentRuns; track run.id) {
+            <div class="p-inputgroup mb-1">
+              <span class="p-inputgroup-addon environment-name">
+                <i [class]="run.id | iconSmClass: 'recipe'"></i>
+                <span>{{ run.name }}</span>
+              </span>
+              <lab-input-number
+                [value]="run.value"
+                [hideButtons]="contentSvc.isMobile()"
+                (input)="noteEnvironmentInput(run.id)"
+                (setValue)="setEnvironmentValue(run.id, $event)"
+              ></lab-input-number>
+              <span class="p-inputgroup-addon">{{
+                'objectives.environmentMachines' | translate
+              }}</span>
+              <button
+                pButton
+                pRipple
+                type="button"
+                class="p-button-outlined"
+                [label]="'objectives.environmentAuto' | translate"
+                [disabled]="!run.manual"
+                (click)="settingsSvc.resetEnvironmentOverride(run.id)"
+              ></button>
+            </div>
+          }
+        </div>
+      }
+    }
     <div class="objectives-buttons d-flex flex-wrap mt-2">
       <button
         pButton

@@ -344,6 +344,9 @@
     "recipeProductivityTooltip": "Click to set productivity bonuses for recipes upgraded by technology"
   },
   "objectives": {
+    "environmentLayout": "Each device uses 6 units of gas per minute at minimum feed. Automatic counts depend on the layout. Enter the actual counts for your build.",
+    "environmentMachines": "machines",
+    "environmentAuto": "Auto",
     "title": "Objectives",
     "removeTooltip": "Remove objective",
     "typeTooltip": "Select objective type",

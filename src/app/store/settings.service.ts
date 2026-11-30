@@ -10,6 +10,7 @@ import {
   spread,
   toEntities,
 } from '~/helpers';
+import { registerEnvironmentRuns } from '~/helpers/environment-runs';
 import { DEFAULT_MOD } from '~/models/constants';
 import { Beacon } from '~/models/data/beacon';
 import { Belt } from '~/models/data/belt';
@@ -96,6 +97,8 @@ export interface SettingsState {
   inserterCapacity: InserterCapacity;
   researchedTechnologyIds?: Set<string>;
   locationIds?: Set<string>;
+  /** User-specified counts for environment support equipment. */
+  environmentOverrides?: Entities<Rational>;
   costs: CostSettings;
 }
 
@@ -148,6 +151,25 @@ export class SettingsService extends Store<SettingsState> {
   preset = this.select('preset');
   excludedRecipeIds = this.select('excludedRecipeIds');
   researchedTechnologyIds = this.select('researchedTechnologyIds');
+
+  setEnvironmentOverride(id: string, value: Rational): void {
+    this.apply({
+      environmentOverrides: {
+        ...this.state().environmentOverrides,
+        [id]: value,
+      },
+    });
+  }
+
+  resetEnvironmentOverride(id: string): void {
+    const overrides = { ...this.state().environmentOverrides };
+    delete overrides[id];
+    this.apply({
+      environmentOverrides: Object.keys(overrides).length
+        ? overrides
+        : undefined,
+    });
+  }
 
   mod = computed(() => {
     const modId = this.modId();
@@ -224,6 +246,7 @@ export class SettingsService extends Store<SettingsState> {
       this.i18nWithDefault(),
       this.game(),
       this.defaults(),
+      this.preferencesSvc.language(),
     ),
   );
 
@@ -476,6 +499,7 @@ export class SettingsService extends Store<SettingsState> {
     i18n: Optional<ModI18n>,
     game: Game,
     defaults: Optional<Defaults>,
+    language = DEFAULT_LANGUAGE,
   ): Dataset {
     // Map out entities with mods
     const categoryEntities = toEntities(
@@ -805,7 +829,7 @@ export class SettingsService extends Store<SettingsState> {
       return e;
     }, {});
 
-    return {
+    const data: Dataset = {
       game,
       modId: coalesce(mod?.id, DEFAULT_MOD),
       info: gameInfo[game],
@@ -850,6 +874,8 @@ export class SettingsService extends Store<SettingsState> {
       hash,
       defaults,
     };
+    registerEnvironmentRuns(data, language);
+    return data;
   }
 
   computeSettings(

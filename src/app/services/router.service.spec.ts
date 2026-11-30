@@ -251,6 +251,94 @@ describe('RouterService', () => {
   }));
 
   describe('zipState', () => {
+    it('preserves manual environment counts in bare and compressed links', async () => {
+      const overrides = {
+        environment_run_vaporizer_1_gas_inert: rational.zero,
+        environment_run_magic_spawner_1: rational(5n, 3n),
+      };
+      const zipped = service.zipState({
+        objectives: {},
+        items: {},
+        recipes: {},
+        machines: {},
+        settings: {
+          ...initialSettingsState,
+          modId: 'aef',
+          environmentOverrides: overrides,
+        },
+        data: Mocks.dataset,
+        hash: Mocks.modHash,
+      });
+      expect(zipped.config.bare.env).toEqual(zipped.config.hash.env);
+      expect(zipped.config.bare.env).toContain(
+        'environment_run_vaporizer_1_gas_inert~0',
+      );
+
+      const compressed = await service.getHashParams({
+        ...zipped.config.hash,
+        v: service.version,
+      });
+      const inflated = await service.unzipQueryParams({ z: compressed.z });
+      const migrated = service.migrationSvc.migrate('aef', inflated);
+      const read = service.unzipSettings(
+        'aef',
+        migrated.params,
+        [],
+        [],
+        Mocks.modData,
+        Mocks.modHash,
+        Mocks.modHash,
+      );
+      expect(read?.environmentOverrides).toEqual(overrides);
+
+      const bare = service.unzipSettings(
+        'aef',
+        zipped.config.bare,
+        [],
+        [],
+        Mocks.modData,
+        Mocks.modHash,
+      );
+      expect(bare?.environmentOverrides).toEqual(overrides);
+      const old = service.unzipSettings(
+        'aef',
+        {},
+        [],
+        [],
+        Mocks.modData,
+        Mocks.modHash,
+      );
+      expect(old?.environmentOverrides).toBeUndefined();
+    });
+
+    it('uses the first env parameter and skips invalid entries individually', () => {
+      const migrated = service.migrationSvc.migrate('aef', {
+        v: service.version,
+        env: [
+          [
+            'environment_run_vaporizer_1_gas_inert~bad',
+            'environment_run_magic_spawner_1~1/0',
+            'environment_run_magic_spawner_2~0',
+            'environment_run_vaporizer_1_gas_acid~3',
+            'environment_run_unknown~9',
+          ].join('*'),
+          'environment_run_magic_spawner_2~8',
+        ],
+      });
+      const read = service.unzipSettings(
+        'aef',
+        migrated.params,
+        [],
+        [],
+        Mocks.modData,
+        Mocks.modHash,
+      );
+      expect(read?.environmentOverrides).toEqual({
+        environment_run_magic_spawner_2: rational.zero,
+        environment_run_vaporizer_1_gas_acid: rational(3n),
+      });
+    });
+
     it('should be triggered via effect', fakeAsync(() => {
       spyOn(service.objectivesSvc, 'state').and.returnValue(
         Mocks.objectivesState,
@@ -311,6 +399,16 @@ describe('RouterService', () => {
   });
 
   describe('stepHref', () => {
+    it('does not create an invalid share link for internal environment recipes', async () => {
+      expect(
+        await service.stepHref(
+          { id: '', recipeId: 'environment_run_gas_a', machines: rational.one },
+          mockEmptyZip(),
+          Mocks.modHash,
+        ),
+      ).toBeNull();
+    });
+
     it('should return null if hash is undefined', async () => {
       const result = await service.stepHref(
         { id: '', itemId: ItemId.Wood },

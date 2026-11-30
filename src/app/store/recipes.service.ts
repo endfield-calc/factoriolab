@@ -1,6 +1,7 @@
 import { computed, inject, Injectable } from '@angular/core';
 
 import { spread } from '~/helpers';
+import { environmentRunIds } from '~/helpers/environment-runs';
 import { Dataset } from '~/models/dataset';
 import { RecipeSettings, RecipeState } from '~/models/settings/recipe-settings';
 import { Settings } from '~/models/settings/settings';
@@ -54,7 +55,11 @@ export class RecipesService extends EntityStore<RecipeState> {
     data: Dataset,
   ): RecipesSettings {
     const value: RecipesSettings = {};
-    for (const recipe of data.recipeIds.map((i) => data.recipeEntities[i])) {
+    const ids = data.recipeIds.concat(
+      environmentRunIds.filter((id) => data.recipeEntities[id]),
+    );
+    for (const id of ids) {
+      const recipe = data.recipeEntities[id];
       const s: RecipeSettings = spread(state[recipe.id]);
       this.recipeSvc.computeRecipeSettings(s, recipe, machines, settings, data);
       value[recipe.id] = s;

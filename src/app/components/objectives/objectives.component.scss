@@ -10,6 +10,16 @@
   gap: 0.25rem;
 }
 
+.environment-objectives .p-inputgroup {
+  max-width: 40rem;
+}
+
+.environment-name {
+  flex: 1;
+  justify-content: flex-start;
+  gap: 0.5rem;
+}
+
 .p-inputgroup {
   p-dropdown.icon {
     flex: 0 0 36px;

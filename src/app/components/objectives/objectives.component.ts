@@ -29,7 +29,7 @@ import { ObjectiveUnit } from '~/models/enum/objective-unit';
 import { SimplexResultType } from '~/models/enum/simplex-result-type';
 import { MatrixResult } from '~/models/matrix-result';
 import { ObjectiveState } from '~/models/objective';
-import { rational } from '~/models/rational';
+import { Rational, rational } from '~/models/rational';
 import { Settings } from '~/models/settings/settings';
 import { IconSmClassPipe } from '~/pipes/icon-class.pipe';
 import { TranslatePipe } from '~/pipes/translate.pipe';
@@ -98,6 +98,47 @@ export class ObjectivesComponent {
       .objectives()
       .filter((it) => it.type < ObjectiveType.HideSep);
   });
+
+  environmentObjectives = computed(() => {
+    const settings = this.settings();
+    if (settings.modId !== 'aef') return [];
+    const runs = this.result().environmentRuns ?? {};
+    const overrides = settings.environmentOverrides ?? {};
+    const recipes = this.data().recipeEntities;
+    return Object.keys(runs)
+      .sort()
+      .flatMap((id) => {
+        const recipe = recipes[id];
+        const value = overrides[id] ?? runs[id];
+        if (!recipe || value == null) return [];
+        return [
+          {
+            id,
+            name: recipe.name,
+            value,
+            manual: overrides[id] != null,
+          },
+        ];
+      });
+  });
+
+  private editedEnvironmentInputs = new Set<string>();
+
+  noteEnvironmentInput(id: string): void {
+    this.editedEnvironmentInputs.add(id);
+  }
+
+  setEnvironmentValue(id: string, value: Rational): void {
+    const edited = this.editedEnvironmentInputs.delete(id);
+    const overrides = this.settings().environmentOverrides;
+    if (
+      !edited &&
+      overrides?.[id] == null &&
+      value.eq(this.result().environmentRuns?.[id] ?? rational.zero)
+    )
+      return;
+    this.settingsSvc.setEnvironmentOverride(id, value);
+  }
 
   messages = computed(() => {
     const objectives = this.objectivesSvc.objectives();

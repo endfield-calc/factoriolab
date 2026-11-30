@@ -14,6 +14,16 @@ import { environment } from 'src/environments';
 
 import { contains, spread } from '~/helpers';
 import { getDomainTransferSources } from '~/helpers/domain-transfer';
+import {
+  EnvironmentChoice,
+  solveEnvironmentCases,
+} from '~/helpers/environment-cases';
+import {
+  environmentDemand,
+  environmentFurnace,
+  environmentSplitFurnace,
+} from '~/helpers/environment-runs';
+import { addEnvironmentLayout, environmentTolerance } from '~/helpers/environment-layout';
 import { AdjustedRecipe, Recipe } from '~/models/data/recipe';
 import { AdjustedDataset } from '~/models/dataset';
 import { MaximizeType } from '~/models/enum/maximize-type';
@@ -80,6 +90,9 @@ export interface MatrixState {
   requireMachinesOutput: boolean;
   costs: CostSettings;
   hasSurplusCost: boolean;
+  /** Synthetic device recipes participating in the material balance. */
+  environmentRunIds?: string[];
+  environmentOverrides?: Entities<Rational>;
 }
 
 export interface MatrixSolution {
@@ -210,7 +223,7 @@ export class SimplexService {
       this.updateSteps(solution, state);
     }
 
-    return {
+    const result: MatrixResult = {
       steps: state.steps,
       resultType: solution.resultType,
       returnCode: solution.returnCode,
@@ -219,6 +232,42 @@ export class SimplexService {
       time: solution.time,
       cost: solution.cost,
     };
+    if (state.environmentRunIds?.length) {
+      const active = new Set<string>();
+      if (solution.resultType === SimplexResultType.Solved) {
+        const totals = new Map<string, number>();
+        const addDemand = (recipe: Recipe, value: Rational): void => {
+          const count = value.toNumber();
+          const demand = environmentDemand(recipe);
+          if (demand?.gas)
+            totals.set(demand.gas, (totals.get(demand.gas) ?? 0) + count);
+          if (demand?.formation) {
+            for (const id of [environmentFurnace, environmentSplitFurnace])
+              totals.set(id, (totals.get(id) ?? 0) + count);
+          }
+        };
+        for (const [id, value] of Object.entries(solution.recipes))
+          if (!state.environmentRunIds.includes(id)) addDemand(state.recipes[id], value);
+        for (const objective of state.recipeObjectives) addDemand(objective.recipe, objective.value);
+        for (const [id, count] of totals) if (count > environmentTolerance) active.add(id);
+        for (const id of state.environmentRunIds) {
+          if (solution.recipes[id]?.nonzero()) active.add(id);
+        }
+      } else {
+        state.environmentRunIds.forEach((id) => active.add(id));
+      }
+      result.environmentRuns = Object.fromEntries(
+        state.environmentRunIds
+          .filter((id) => active.has(id))
+          .map((id) => [
+            id,
+            solution.resultType === SimplexResultType.Solved
+              ? solution.recipes[id] ?? rational.zero
+              : state.environmentOverrides?.[id] ?? rational.zero,
+          ]),
+      );
+    }
+    return result;
   }
 
   //#region Setup
@@ -327,6 +376,8 @@ export class SimplexService {
       }
     }
 
+    if (settings.modId === 'aef') this.addEnvironmentRuns(state, settings);
+
     // Simplify all maximize values to a ratio
     this.simplifyMaximizeValues(state);
 
@@ -337,6 +388,49 @@ export class SimplexService {
     this.parseUnproduceable(state);
 
     return state;
+  }
+
+  /**
+   * Add the gas-consuming devices and recursively visit their own inputs.
+   * Visiting the gas supply may reveal further environment-dependent recipes.
+   */
+  addEnvironmentRuns(state: MatrixState, settings: Settings): void {
+    const runs = new Set<string>();
+    const inspected = new Set<Recipe>();
+    let added = true;
+    while (added) {
+      added = false;
+      const recipes = [
+        ...Object.values(state.recipes),
+        ...state.recipeObjectives.map((objective) => objective.recipe),
+      ];
+      for (const recipe of recipes) {
+        if (inspected.has(recipe)) continue;
+        inspected.add(recipe);
+        const demand = environmentDemand(recipe);
+        if (demand?.gas) runs.add(demand.gas);
+        if (demand?.formation) {
+          runs.add(environmentFurnace);
+          runs.add(environmentSplitFurnace);
+        }
+      }
+      for (const id of runs) {
+        if (state.recipes[id]) continue;
+        const recipe = state.data.adjustedRecipe[id];
+        if (!recipe) throw new Error(`Missing environment recipe: ${id}`);
+        state.recipes[id] = recipe;
+        this.parseRecipeRecursively(recipe, state);
+        for (const inputId of Object.keys(recipe.in)) {
+          if (state.itemIds.includes(inputId))
+            this.parseItemRecursively(inputId, state);
+        }
+        added = true;
+      }
+    }
+    if (runs.size) {
+      state.environmentRunIds = [...runs];
+      state.environmentOverrides = settings.environmentOverrides;
+    }
   }
 
   /** Find matching recipes for an item that have not yet been parsed */
@@ -511,6 +605,7 @@ export class SimplexService {
     const recipeObjectiveConstrEntities: Entities<Constraint> = {};
     // Variable for maximization ratio
     let hasIntegerConstraints = false;
+    const environmentChoices: EnvironmentChoice[] = [];
     const config: VariableProperties = {
       obj: state.costs.maximize.toNumber(),
       lb: 0,
@@ -532,6 +627,16 @@ export class SimplexService {
       // Add limit, if any
       if (state.recipeLimits[recipeId]) {
         config.ub = state.recipeLimits[recipeId].toNumber();
+      }
+
+      if (state.environmentRunIds?.includes(recipeId)) {
+        const override = state.environmentOverrides?.[recipeId];
+        if (override != null) {
+          config.ub = override.toNumber();
+        } else {
+          config.type = 'integer';
+          hasIntegerConstraints = true;
+        }
       }
 
       // 跨地区传输只能是整数
@@ -600,6 +705,23 @@ export class SimplexService {
           }
         }
       }
+    }
+
+    if (state.environmentRunIds?.length) {
+      const runIds = new Set(state.environmentRunIds);
+      const sources = [
+        ...recipeIds.filter((id) => !runIds.has(id)).map((id) => ({
+          recipe: state.recipes[id],
+          variable: recipeVarEntities[id],
+        })),
+        ...state.recipeObjectives.map((objective) => ({
+          recipe: objective.recipe,
+          variable: recipeObjectiveVarEntities[objective.id],
+        })),
+      ];
+      const layout = addEnvironmentLayout(m, sources, recipeVarEntities, state.environmentOverrides);
+      environmentChoices.push(...layout.choices);
+      hasIntegerConstraints ||= layout.integer;
     }
 
     // ===== 硬编码机器数量上限与整数约束 =====
@@ -714,7 +836,11 @@ export class SimplexService {
       const values = state.itemValues[itemId];
       const netCoeffs: [Variable, number][] = [];
       const inputCoeffs: [Variable, number][] = [];
-      state.data.itemAvailableIoRecipeIds[itemId].forEach((recipeId) => {
+      const ioRecipeIds = [
+        ...state.data.itemAvailableIoRecipeIds[itemId],
+        ...(state.environmentRunIds ?? []),
+      ];
+      ioRecipeIds.forEach((recipeId) => {
         const recipe = state.recipes[recipeId];
         if (recipe == null) return;
 
@@ -821,19 +947,30 @@ export class SimplexService {
 
     // Run GLPK simplex
     const start = Date.now();
-    const [returnCode, status] = this.glpkSimplex(
-      m,
-      hasIntegerConstraints,
-    );
+    const picked = environmentChoices.length
+      ? solveEnvironmentCases(
+          m,
+          environmentChoices,
+          hasIntegerConstraints,
+          () => this.glpkSimplex(m, hasIntegerConstraints, true),
+        )
+      : undefined;
+    const [returnCode, status] = picked
+      ? [picked.returnCode, picked.status]
+      : this.glpkSimplex(
+          m,
+          hasIntegerConstraints,
+          Boolean(state.environmentRunIds?.length),
+        );
     const time = Date.now() - start;
     const surplus: Entities<Rational> = {};
     const unproduceable: Entities<Rational> = {};
     const excluded: Entities<Rational> = {};
     const recipes: Entities<Rational> = {};
     const cost = rational(
-      hasIntegerConstraints && returnCode === 'ok' && status === 'optimal'
+      picked?.cost ?? (hasIntegerConstraints && returnCode === 'ok' && status === 'optimal'
         ? m.valueMIP
-        : m.value,
+        : m.value),
     );
 
     if (returnCode !== 'ok' || status !== 'optimal') {
@@ -864,7 +1001,9 @@ export class SimplexService {
     }
 
     const getValue = (variable: Variable): number => {
-      return hasIntegerConstraints ? variable.valueMIP : variable.value;
+      return picked?.values
+        ? picked.values[variable.id - 1]
+        : hasIntegerConstraints ? variable.valueMIP : variable.value;
     };
 
     // Parse solution
@@ -944,11 +1083,33 @@ export class SimplexService {
   glpkSimplex(
     model: Model,
     useIntopt = false,
+    environmentConstraints = false,
   ): [Simplex.ReturnCode | MIP.ReturnCode, Status] {
     let returnCode: Simplex.ReturnCode | MIP.ReturnCode =
       model.simplex(simplexConfig);
     if (useIntopt && returnCode === 'ok') {
-      returnCode = model.intopt();
+      if (environmentConstraints && model.status === 'unbounded') {
+        // An unbounded relaxation can still have no integer-feasible solution.
+        const coefficients = model.vars.map((variable) => variable.obj);
+        try {
+          model.vars.forEach((variable) => (variable.obj = 0));
+          const feasibilityCode = model.simplex(simplexConfig);
+          if (feasibilityCode !== 'ok' || (model.status as Status) !== 'optimal')
+            return [feasibilityCode, model.status];
+          const mipCode = model.intopt({ tolInt: 1e-9 });
+          const mipStatus = model.statusMIP;
+          if (mipCode === 'ok' && mipStatus === 'optimal')
+            return [returnCode, 'unbounded'];
+          return [mipCode, mipStatus];
+        } finally {
+          model.vars.forEach((variable, index) => (variable.obj = coefficients[index]));
+        }
+      }
+      if (environmentConstraints && model.status !== 'optimal')
+        return [returnCode, model.status];
+      returnCode = model.intopt(
+        environmentConstraints ? { tolInt: 1e-9 } : undefined,
+      );
       return [returnCode, model.statusMIP];
     }
     return [returnCode, model.status];

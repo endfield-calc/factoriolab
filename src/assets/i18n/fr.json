@@ -335,6 +335,9 @@
     "simplexSolverTooltip": "Séléctionner l'algorithme du solveur simplexe; JS BigInt Rational est plus lent mais a une précision totale"
   },
   "objectives": {
+    "environmentLayout": "Au débit minimal, chaque appareil consomme 6 unités de gaz par minute. Le nombre estimé dépend de la disposition. Saisissez le nombre réel de votre installation.",
+    "environmentMachines": "machines",
+    "environmentAuto": "Auto",
     "title": "Objectifs",
     "items": "Produits",
     "removeProductTooltip": "Enlever le produit",

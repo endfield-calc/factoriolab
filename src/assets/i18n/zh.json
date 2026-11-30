@@ -347,6 +347,9 @@
     "recipeProductivityTooltip": "点击设置科技加成对应的配方产能加成"
   },
   "objectives": {
+    "environmentLayout": "每台按节约供气量 6 单位/分钟计算。自动台数受布局影响，建议按实际布置填写。",
+    "environmentMachines": "台",
+    "environmentAuto": "自动",
     "title": "目标",
     "removeTooltip": "移除目标",
     "typeTooltip": "选择目标类型",

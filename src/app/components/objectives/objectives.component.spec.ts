@@ -1,4 +1,10 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { computed, signal } from '@angular/core';
+import {
+  ComponentFixture,
+  fakeAsync,
+  TestBed,
+  tick,
+} from '@angular/core/testing';
 import { Message } from 'primeng/api';
 import { Subject } from 'rxjs';
 
@@ -7,6 +13,7 @@ import { ObjectiveType } from '~/models/enum/objective-type';
 import { ObjectiveUnit } from '~/models/enum/objective-unit';
 import { SimplexResultType } from '~/models/enum/simplex-result-type';
 import { ObjectiveState } from '~/models/objective';
+import { MatrixResult } from '~/models/matrix-result';
 import { rational } from '~/models/rational';
 import { ItemId, Mocks, RecipeId, TestModule } from '~/tests';
 
@@ -30,6 +37,108 @@ describe('ObjectivesComponent', () => {
 
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('retains manual zero and restores only the requested automatic value', () => {
+    component.settingsSvc.setEnvironmentOverride(
+      'environment_run_a',
+      rational.zero,
+    );
+    component.settingsSvc.setEnvironmentOverride(
+      'environment_run_b',
+      rational(2n),
+    );
+
+    expect(component.settingsSvc.state().environmentOverrides).toEqual({
+      environment_run_a: rational.zero,
+      environment_run_b: rational(2n),
+    });
+    component.settingsSvc.resetEnvironmentOverride('environment_run_a');
+    expect(component.settingsSvc.state().environmentOverrides).toEqual({
+      environment_run_b: rational(2n),
+    });
+    component.settingsSvc.resetEnvironmentOverride('environment_run_b');
+    expect(component.settingsSvc.state().environmentOverrides).toBeUndefined();
+  });
+
+  it('does not lock on blur and does lock when the automatic value is typed', fakeAsync(() => {
+    const id = 'environment_run_a';
+    component.result = signal<MatrixResult>({
+      steps: [],
+      resultType: SimplexResultType.Solved,
+      environmentRuns: { [id]: rational.one },
+    });
+    component.data = signal({
+      ...Mocks.adjustedDataset,
+      recipeEntities: {
+        ...Mocks.adjustedDataset.recipeEntities,
+        [id]: { ...Mocks.recipe1, id, name: 'Environment' },
+      },
+    });
+    component.settings = computed(() => ({
+      ...Mocks.settingsStateInitial,
+      ...component.settingsSvc.state(),
+      modId: 'aef',
+    }));
+    // The setting change invalidates the displayed environment objectives.
+    component.settingsSvc.apply({ modId: 'aef' });
+    fixture.detectChanges();
+
+    const input = fixture.nativeElement.querySelector(
+      '.environment-objectives lab-input-number input',
+    ) as HTMLInputElement;
+    expect(input).toBeTruthy();
+    input.dispatchEvent(new Event('blur'));
+    tick();
+    expect(component.settingsSvc.state().environmentOverrides).toBeUndefined();
+
+    input.value = '1';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    tick(300);
+    expect(component.settingsSvc.state().environmentOverrides?.[id]).toEqual(
+      rational.one,
+    );
+    fixture.detectChanges();
+    const auto = fixture.nativeElement.querySelector(
+      '.environment-objectives .p-inputgroup > button',
+    ) as HTMLButtonElement;
+    expect(auto.disabled).toBeFalse();
+    auto.click();
+    fixture.detectChanges();
+    expect(component.settingsSvc.state().environmentOverrides).toBeUndefined();
+    expect(auto.disabled).toBeTrue();
+  }));
+
+  it('shows calculated zero counts and keeps unrelated manual counts dormant', () => {
+    const id = 'environment_run_a';
+    const dormantId = 'environment_run_b';
+    component.result = signal<MatrixResult>({
+      steps: [],
+      resultType: SimplexResultType.Solved,
+      environmentRuns: { [id]: rational.zero },
+    });
+    component.data = signal({
+      ...Mocks.adjustedDataset,
+      recipeEntities: {
+        ...Mocks.adjustedDataset.recipeEntities,
+        [id]: { ...Mocks.recipe1, id },
+        [dormantId]: { ...Mocks.recipe1, id: dormantId },
+      },
+    });
+    component.settings = computed(() => ({
+      ...Mocks.settingsStateInitial,
+      ...component.settingsSvc.state(),
+      modId: 'aef',
+    }));
+    component.settingsSvc.setEnvironmentOverride(dormantId, rational(2n));
+    fixture.detectChanges();
+    expect(component.environmentObjectives().map((run) => run.id)).toEqual([
+      id,
+    ]);
+    expect(component.environmentObjectives()[0].value).toEqual(rational.zero);
+    expect(
+      component.settingsSvc.state().environmentOverrides?.[dormantId],
+    ).toEqual(rational(2n));
   });
 
   describe('getMessages', () => {

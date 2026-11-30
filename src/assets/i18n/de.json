@@ -275,6 +275,9 @@
     "surplusMachinesOutputTooltip": "Wenn aktiviert, wird der Output von Maschinenzielen als Überschuss anstatt als benötigte Items betrachtet."
   },
   "objectives": {
+    "environmentLayout": "Bei minimaler Zufuhr verbraucht jedes Gerät 6 Einheiten Gas pro Minute. Die geschätzte Anzahl hängt vom Aufbau ab. Gib die tatsächliche Anzahl ein.",
+    "environmentMachines": "Maschinen",
+    "environmentAuto": "Automatisch",
     "title": "Ziele",
     "removeTooltip": "Ziel entfernen",
     "typeTooltip": "Wähle Zieltyp",

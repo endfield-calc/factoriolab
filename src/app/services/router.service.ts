@@ -14,7 +14,8 @@ import {
 } from 'rxjs';
 
 import { asString, coalesce, prune, spread } from '~/helpers';
-import { DEFAULT_MOD, MIN_ZIP, ZFIELDSEP } from '~/models/constants';
+import { environmentRunIds } from '~/helpers/environment-runs';
+import { DEFAULT_MOD, MIN_ZIP, ZARRAYSEP, ZFIELDSEP } from '~/models/constants';
 import { ModData } from '~/models/data/mod-data';
 import { ModHash } from '~/models/data/mod-hash';
 import { Dataset } from '~/models/dataset';
@@ -211,6 +212,7 @@ export class RouterService {
     hash: ModHash | undefined,
   ): Promise<LabParams | null> {
     if (hash == null) return null;
+    if (step.recipeId?.startsWith('environment_run_')) return null;
 
     let objectives: ObjectivesState | undefined;
     if (step.itemId != null && step.items != null) {
@@ -914,6 +916,19 @@ export class RouterService {
     rat('csu', (s) => s.costs.surplus);
     rat('cmx', (s) => s.costs.maximize);
     rat('cre', (s) => s.costs.recycling);
+
+    const overrides = state.environmentOverrides;
+    if (overrides != null) {
+      const env = environmentRunIds
+        .filter((id) => overrides[id] != null)
+        .sort()
+        .map((id) => [id, overrides[id].toString()].join(ZARRAYSEP))
+        .join(ZFIELDSEP);
+      if (env) {
+        zData.config.bare.env = env;
+        zData.config.hash.env = env;
+      }
+    }
   }
 
   unzipSettings(
@@ -967,6 +982,24 @@ export class RouterService {
       researchedTechnologyIds: sub('tre', modHash.technologies),
       locationIds: sub('loc', modHash.locations ?? []),
     };
+
+    const env = asString(params.env);
+    if (modId === 'aef' && env) {
+      const overrides: NonNullable<SettingsState['environmentOverrides']> = {};
+      for (const entry of env.split(ZFIELDSEP)) {
+        const parts = entry.split(ZARRAYSEP);
+        if (parts.length !== 2 || !environmentRunIds.includes(parts[0]))
+          continue;
+        try {
+          const parsed = this.zipSvc.parseRational(parts[1]);
+          if (parsed != null && parsed.gte(rational.zero))
+            overrides[parts[0]] = parsed;
+        } catch {
+          // Ignore a malformed count while retaining other entries.
+        }
+      }
+      if (Object.keys(overrides).length) obj.environmentOverrides = overrides;
+    }
 
     const costs: Partial<CostSettings> = {
       factor: rat('cfa'),

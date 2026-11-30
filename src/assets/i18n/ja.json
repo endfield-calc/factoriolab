@@ -327,6 +327,9 @@
     "surplusMachinesOutputTooltip": "チェックした場合、マシン目標からの出力は必要ではなく余剰として扱われます。"
   },
   "objectives": {
+    "environmentLayout": "ガスの消費量は1台あたり毎分6単位の最小供給量で計算します。自動計算の台数は配置によって異なるため、実際の台数を入力してください。",
+    "environmentMachines": "台",
+    "environmentAuto": "自動",
     "title": "目標",
     "removeTooltip": "目標を削除する",
     "typeTooltip": "目標の種類を選んでください。",

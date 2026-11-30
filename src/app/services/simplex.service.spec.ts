@@ -1,6 +1,10 @@
 import { TestBed } from '@angular/core/testing';
 
 import {
+  environmentFurnace,
+  environmentSplitFurnace,
+} from '~/helpers/environment-runs';
+import {
   AdjustedRecipe,
   finalizeRecipe,
   parseRecipe,
@@ -10,7 +14,7 @@ import { MaximizeType } from '~/models/enum/maximize-type';
 import { ObjectiveType } from '~/models/enum/objective-type';
 import { ObjectiveUnit } from '~/models/enum/objective-unit';
 import { SimplexResultType } from '~/models/enum/simplex-result-type';
-import { ObjectiveState } from '~/models/objective';
+import { ObjectiveState, RecipeObjective } from '~/models/objective';
 import { rational } from '~/models/rational';
 import { Entities } from '~/models/utils';
 import { ItemId, Mocks, RecipeId, TestModule } from '~/tests';
@@ -451,6 +455,433 @@ describe('SimplexService', () => {
         lim: rational.zero,
       };
       expect(service.glpk(state).error).toBeTrue();
+    });
+  });
+
+  describe('environment support devices', () => {
+    const inertRun = 'environment_run_vaporizer_1_gas_inert';
+
+    function recipe(id: string): AdjustedRecipe {
+      const json = aefData.recipes.find((value) => value.id === id);
+      if (!json) throw new Error(`Missing fixture recipe ${id}`);
+      const adjusted: AdjustedRecipe = {
+        ...Mocks.adjustedDataset.adjustedRecipe[RecipeId.CopperOre],
+        ...parseRecipe(json as unknown as RecipeJson),
+        produces: new Set(),
+        output: {},
+        cost: rational.one,
+      };
+      finalizeRecipe(adjusted);
+      return adjusted;
+    }
+
+    function run(id: string, gas: string): AdjustedRecipe {
+      const adjusted: AdjustedRecipe = {
+        ...Mocks.adjustedDataset.adjustedRecipe[RecipeId.CopperOre],
+        ...parseRecipe({
+          id,
+          name: id,
+          category: 'machine',
+          row: 0,
+          producers: [],
+          time: 60,
+          in: { [gas]: 6 },
+          out: {},
+        }),
+        produces: new Set(),
+        output: {},
+        cost: rational.one,
+      };
+      finalizeRecipe(adjusted);
+      return adjusted;
+    }
+
+    function fixture(
+      objectives: RecipeObjective[],
+      runs: AdjustedRecipe[],
+      regular: AdjustedRecipe[] = [],
+    ): MatrixState {
+      const state = getState();
+      const recipes = [...regular, ...runs];
+      const used = [
+        ...recipes,
+        ...objectives.map((objective) => objective.recipe),
+      ];
+      const itemIds = [
+        ...new Set(
+          used.flatMap((value) => [
+            ...Object.keys(value.in),
+            ...Object.keys(value.out),
+          ]),
+        ),
+      ];
+      const inputs = new Set(used.flatMap((value) => Object.keys(value.in)));
+      state.data = {
+        ...Mocks.adjustedDataset,
+        modId: 'aef',
+        itemAvailableIoRecipeIds: Object.fromEntries(
+          itemIds.map((id) => [
+            id,
+            regular
+              .filter((value) => value.output[id])
+              .map((value) => value.id),
+          ]),
+        ),
+      };
+      state.itemIds = itemIds;
+      state.itemValues = Object.fromEntries(
+        itemIds.map((id) => [id, { out: rational.zero }]),
+      );
+      state.unproduceableIds = inputs;
+      state.excludedIds = new Set();
+      state.recipes = Object.fromEntries(
+        recipes.map((value) => [value.id, value]),
+      );
+      state.recipeObjectives = objectives;
+      state.environmentRunIds = runs.map((value) => value.id);
+      return state;
+    }
+
+    function objective(
+      adjusted: AdjustedRecipe,
+      value: number,
+      id = adjusted.id,
+    ): RecipeObjective {
+      return {
+        id,
+        targetId: adjusted.id,
+        type: ObjectiveType.Output,
+        unit: ObjectiveUnit.Machines,
+        value: rational(value),
+        recipe: adjusted,
+      };
+    }
+
+    function solve(state: MatrixState): Record<string, number> {
+      const result = service.glpk(state);
+      expect(result.status).toBe('optimal');
+      expect(result.error).toBeFalse();
+      return Object.fromEntries(
+        Object.entries(result.recipes).map(([id, value]) => [
+          id,
+          value.toNumber(),
+        ]),
+      );
+    }
+
+    it('rounds same-gas support from both recipe and objective variables', () => {
+      const source = recipe('gas_copper_enr-gas_inert');
+      const support = run(inertRun, 'gas_inert');
+      const state = fixture(
+        [objective(source, 2, 'explicit')],
+        [support],
+        [source],
+      );
+      state.itemValues['gas_copper_enr'].out = source.output[
+        'gas_copper_enr'
+      ].mul(rational(3));
+      const result = solve(state);
+      expect(result[source.id]).toBeCloseTo(3);
+      expect(result[inertRun]).toBeCloseTo(2);
+      // Six units of gas per minute for each operating support device.
+      expect(state.recipes[inertRun].output['gas_inert']).toEqual(
+        rational(-1, 10),
+      );
+    });
+
+    it('rounds gas support around the four-machine boundary and allows manual zero', () => {
+      const source = recipe('gas_copper_enr-gas_inert');
+      const support = run(inertRun, 'gas_inert');
+      const count = (value: number, manual?: number): number => {
+        const state = fixture([objective(source, value)], [support]);
+        if (manual != null)
+          state.environmentOverrides = { [inertRun]: rational(manual) };
+        return solve(state)[inertRun] ?? 0;
+      };
+      expect(count(4)).toBe(1);
+      expect(count(0.0005)).toBe(1);
+      expect(count(4.0005)).toBe(2);
+      expect(count(4.002)).toBe(2);
+      expect(count(4.002, 0)).toBe(0);
+      expect(count(4.002, 3)).toBe(3);
+    });
+
+    it('rounds installed machines per recipe and combines ordinary and objective columns', () => {
+      const first = recipe('gas_copper_enr-gas_inert');
+      const second = recipe('gas_xiranite_enr-gas_inert');
+      const support = run(inertRun, 'gas_inert');
+      const distinct = fixture(
+        [objective(first, 3.2), objective(second, 0.8)],
+        [support],
+      );
+      expect(solve(distinct)[inertRun]).toBe(2);
+
+      const combined = fixture(
+        [objective(first, 0.8), objective(second, 0.8)],
+        [support],
+        [first],
+      );
+      combined.itemValues['gas_copper_enr'].out = first.output[
+        'gas_copper_enr'
+      ].mul(rational(2.2));
+      expect(solve(combined)[inertRun]).toBe(1);
+    });
+
+    it('keeps a fixed gas device dormant when an alternate production route is used', () => {
+      const gasRecipe = recipe('gas_copper_enr-gas_inert');
+      const alternate: AdjustedRecipe = {
+        ...gasRecipe,
+        id: 'alternate',
+        in: {},
+        produces: new Set(),
+        output: {},
+      };
+      finalizeRecipe(alternate);
+      const support = run(inertRun, 'gas_inert');
+      const state = fixture([], [support], [gasRecipe, alternate]);
+      state.itemValues['gas_copper_enr'].out = rational.one;
+      state.environmentOverrides = { [inertRun]: rational(7) };
+      const result = solve(state);
+      expect(result[alternate.id]).toBe(1);
+      expect(result[gasRecipe.id] ?? 0).toBe(0);
+      expect(result[inertRun] ?? 0).toBe(0);
+    });
+
+    it('applies a manual gas device as soon as demand exceeds the numeric tolerance', () => {
+      const source = recipe('gas_copper_enr-gas_inert');
+      const support = run(inertRun, 'gas_inert');
+      const count = (value: number): number => {
+        const state = fixture([objective(source, value)], [support]);
+        state.environmentOverrides = { [inertRun]: rational(2) };
+        return solve(state)[inertRun] ?? 0;
+      };
+      expect(count(0)).toBe(0);
+      expect(count(0.0000005)).toBe(0);
+      expect(count(0.000002)).toBe(2);
+      expect(count(0.0005)).toBe(2);
+    });
+
+    it('keeps the bounded idle branch when an unbounded relaxation has no integer solution', () => {
+      const source = recipe('gas_copper_enr-gas_inert');
+      const inertPump = recipe('gas_inert');
+      const xiranitePump = recipe('gas_xiranite');
+      const state = fixture([], [run(inertRun, 'gas_inert')], [source, inertPump, xiranitePump]);
+      state.objectives = [{
+        id: 'gas-pump-limit',
+        targetId: 'gas_pump_1',
+        unit: ObjectiveUnit.Machines,
+        type: ObjectiveType.MachineLimit,
+        value: rational.one,
+      }];
+      state.environmentOverrides = { [inertRun]: rational.one };
+      state.unproduceableIds.delete('gas_inert');
+      state.unproduceableIds.delete('gas_xiranite');
+      state.itemValues['gas_copper_enr'].max = rational.one;
+      state.itemValues['gas_xiranite'].out = rational(1, 1000);
+      state.costs = { ...state.costs, unproduceable: rational.zero };
+      const check = spyOn(service, 'glpkSimplex').and.callThrough();
+      const result = solve(state);
+      expect(result[inertRun] ?? 0).toBe(0);
+      expect(result[source.id] ?? 0).toBeLessThanOrEqual(0.000001);
+      expect(result[xiranitePump.id]).toBe(1);
+      expect(check.calls.all().some((call) => call.returnValue[1] === 'no_feasible')).toBeTrue();
+    });
+
+    it('groups tiny recipe demands when deciding which device targets are visible', () => {
+      const first = recipe('gas_copper_enr-gas_inert');
+      const second = recipe('gas_xiranite_enr-gas_inert');
+      const state = fixture(
+        [objective(first, 0.0000006), objective(second, 0.0000006)],
+        [run(inertRun, 'gas_inert')],
+      );
+      state.environmentOverrides = { [inertRun]: rational.zero };
+      spyOn(service, 'getState').and.returnValue(state);
+      const result = getResult();
+      spyOn(service, 'getSolution').and.returnValue(result);
+      spyOn(service, 'updateSteps');
+      const calculate = () => service.solve(
+        [Mocks.objectives[0]],
+        { ...Mocks.settingsStateInitial, modId: 'test' },
+        Mocks.adjustedDataset,
+        false,
+      );
+      expect(calculate().environmentRuns?.[inertRun]).toEqual(rational.zero);
+      state.recipeObjectives = [objective(first, 0.000001)];
+      result.recipes[inertRun] = rational(2);
+      expect(calculate().environmentRuns?.[inertRun]).toEqual(rational(2));
+    });
+
+
+    it('uses compact single and paired formations around the 25-position boundary', () => {
+      const source = recipe('formation_magic_ming_item_copper_ming_1');
+      const other = recipe('formation_magic_ming_item_xiranite_ming_1');
+      const runs = [
+        run(environmentFurnace, 'gas_xiranite'),
+        run(environmentSplitFurnace, 'gas_xiranite'),
+      ];
+      const count = (
+        first: number,
+        second = 0,
+        overrides?: Record<string, number>,
+      ): number[] => {
+        const state = fixture(
+          [objective(source, first), objective(other, second)],
+          runs,
+        );
+        if (overrides)
+          state.environmentOverrides = Object.fromEntries(
+            Object.entries(overrides).map(([id, value]) => [
+              id,
+              rational(value),
+            ]),
+          );
+        const result = solve(state);
+        return [
+          result[environmentFurnace] ?? 0,
+          result[environmentSplitFurnace] ?? 0,
+        ];
+      };
+      expect(count(25)).toEqual([1, 0]);
+      expect(count(0.0005)).toEqual([1, 0]);
+      expect(count(25.0005)).toEqual([0, 1]);
+      expect(count(25.002)).toEqual([0, 1]);
+      expect(count(50)).toEqual([0, 1]);
+      expect(count(50.002)).toEqual([1, 1]);
+      expect(count(15, 10)).toEqual([1, 0]);
+      expect(count(25, 0, { [environmentSplitFurnace]: 0 })).toEqual([1, 0]);
+      expect(count(25.002, 0, { [environmentSplitFurnace]: 0 })).toEqual([
+        2, 0,
+      ]);
+      expect(count(25, 0, { [environmentFurnace]: 0 })).toEqual([0, 1]);
+      expect(count(25.002, 0, { [environmentFurnace]: 0 })).toEqual([0, 1]);
+      expect(count(25, 0, { [environmentSplitFurnace]: 5 })).toEqual([0, 5]);
+    });
+
+    it('uses four projections for a second-level balance formation', () => {
+      const source = recipe('formation_magic_heng_item_copper_enr_heng_2');
+      const runs = [
+        run(environmentFurnace, 'gas_xiranite'),
+        run(environmentSplitFurnace, 'gas_xiranite'),
+      ];
+      const single = solve(fixture([objective(source, 25)], runs));
+      expect(single[environmentFurnace]).toBe(4);
+      expect(single[environmentSplitFurnace] ?? 0).toBe(0);
+      const paired = solve(fixture([objective(source, 25.002)], runs));
+      expect(paired[environmentFurnace]).toBe(4);
+      expect(paired[environmentSplitFurnace]).toBe(2);
+    });
+
+    it('shares split furnaces across compact rows and formations of different levels', () => {
+      const fourth = recipe('formation_magic_ming_item_copper_ming_4');
+      const first = recipe('formation_magic_ming_item_copper_ming_1');
+      const second = recipe('formation_magic_ming_item_copper_ming_2');
+      const runs = [run(environmentFurnace, 'gas_xiranite'), run(environmentSplitFurnace, 'gas_xiranite')];
+      const large = solve(fixture([objective(fourth, 51)], runs));
+      expect(large[environmentFurnace]).toBe(4);
+      expect(large[environmentSplitFurnace]).toBe(4);
+      const mixed = solve(fixture([objective(first, 1), objective(second, 1)], runs));
+      expect(mixed[environmentFurnace]).toBe(1);
+      expect(mixed[environmentSplitFurnace]).toBe(1);
+    });
+
+    it('does not open extra automatic forges merely to consume surplus gas', () => {
+      const source = recipe('formation_magic_ming_item_copper_ming_1');
+      const gas: AdjustedRecipe = {
+        ...source,
+        ...parseRecipe({
+          id: 'gas-byproduct',
+          name: 'gas-byproduct',
+          category: 'machine',
+          row: 0,
+          producers: [],
+          time: 60,
+          in: {},
+          out: { gas_xiranite: 60 },
+        }),
+        produces: new Set(),
+        output: {},
+        cost: rational.one,
+      };
+      finalizeRecipe(gas);
+      const runs = [run(environmentFurnace, 'gas_xiranite'), run(environmentSplitFurnace, 'gas_xiranite')];
+      for (const manual of [environmentFurnace, environmentSplitFurnace]) {
+        const state = fixture([objective(source, 1), objective(gas, 1)], runs);
+        state.requireMachinesOutput = false;
+        state.costs = { ...state.costs, surplus: rational(1000) };
+        state.environmentOverrides = { [manual]: rational.zero };
+        const result = solve(state);
+        expect(result[manual] ?? 0).toBe(0);
+        const automatic = manual === environmentFurnace ? environmentSplitFurnace : environmentFurnace;
+        expect(result[automatic]).toBe(1);
+      }
+    });
+
+    it('includes environment devices needed by a device fuel supply chain', () => {
+      const formation = recipe('formation_magic_ming_item_xiranite_ming_1');
+      const furnaceProduct = recipe('xiranite_powder-carbon_enr');
+      const inertGas = recipe('gas_inert');
+      const xiraniteGas = recipe('gas_xiranite');
+      const support = [
+        run(inertRun, 'gas_inert'),
+        run(environmentFurnace, 'gas_xiranite'),
+        run(environmentSplitFurnace, 'gas_xiranite'),
+      ];
+      const available = [furnaceProduct, inertGas, xiraniteGas];
+      const all = [...available, ...support, formation];
+      const itemIds = [
+        ...new Set(
+          all.flatMap((entry) => [
+            ...Object.keys(entry.in),
+            ...Object.keys(entry.out),
+          ]),
+        ),
+      ];
+      const adjustedRecipe = Object.fromEntries(
+        all.map((entry) => [entry.id, entry]),
+      );
+      const data = {
+        ...Mocks.adjustedDataset,
+        modId: 'aef',
+        itemIds,
+        adjustedRecipe,
+        itemAvailableRecipeIds: Object.fromEntries(
+          itemIds.map((id) => [
+            id,
+            available
+              .filter((entry) => entry.produces.has(id))
+              .map((entry) => entry.id),
+          ]),
+        ),
+        itemAvailableIoRecipeIds: Object.fromEntries(
+          itemIds.map((id) => [
+            id,
+            available
+              .filter((entry) => entry.output[id])
+              .map((entry) => entry.id),
+          ]),
+        ),
+      };
+      const settings = {
+        ...Mocks.settingsStateInitial,
+        modId: 'aef',
+        excludedItemIds: new Set<string>(),
+      };
+      const state = service.getState(
+        [objective(formation, 10)],
+        settings,
+        data,
+      );
+      expect(new Set(state.environmentRunIds)).toEqual(
+        new Set([inertRun, environmentFurnace, environmentSplitFurnace]),
+      );
+      expect(state.recipes[furnaceProduct.id]).toBeDefined();
+      expect(state.recipes[inertGas.id]).toBeDefined();
+      expect(state.recipes[xiraniteGas.id]).toBeDefined();
+      const result = solve(state);
+      expect(result[environmentFurnace]).toBe(1);
+      expect(result[inertRun]).toBe(1);
+      expect(result[inertGas.id]).toBeGreaterThan(0);
+      expect(result[xiraniteGas.id]).toBeGreaterThan(0);
     });
   });
 

@@ -18,11 +18,7 @@ import {
   EnvironmentChoice,
   solveEnvironmentCases,
 } from '~/helpers/environment-cases';
-import {
-  environmentDemand,
-  environmentFurnace,
-  environmentSplitFurnace,
-} from '~/helpers/environment-runs';
+import { environmentDemand } from '~/helpers/environment-runs';
 import { addEnvironmentLayout, environmentTolerance } from '~/helpers/environment-layout';
 import { AdjustedRecipe, Recipe } from '~/models/data/recipe';
 import { AdjustedDataset } from '~/models/dataset';
@@ -237,14 +233,8 @@ export class SimplexService {
       if (solution.resultType === SimplexResultType.Solved) {
         const totals = new Map<string, number>();
         const addDemand = (recipe: Recipe, value: Rational): void => {
-          const count = value.toNumber();
-          const demand = environmentDemand(recipe);
-          if (demand?.gas)
-            totals.set(demand.gas, (totals.get(demand.gas) ?? 0) + count);
-          if (demand?.formation) {
-            for (const id of [environmentFurnace, environmentSplitFurnace])
-              totals.set(id, (totals.get(id) ?? 0) + count);
-          }
+          const id = environmentDemand(recipe)?.runId;
+          if (id) totals.set(id, (totals.get(id) ?? 0) + value.toNumber());
         };
         for (const [id, value] of Object.entries(solution.recipes))
           if (!state.environmentRunIds.includes(id)) addDemand(state.recipes[id], value);
@@ -407,12 +397,8 @@ export class SimplexService {
       for (const recipe of recipes) {
         if (inspected.has(recipe)) continue;
         inspected.add(recipe);
-        const demand = environmentDemand(recipe);
-        if (demand?.gas) runs.add(demand.gas);
-        if (demand?.formation) {
-          runs.add(environmentFurnace);
-          runs.add(environmentSplitFurnace);
-        }
+        const id = environmentDemand(recipe)?.runId;
+        if (id) runs.add(id);
       }
       for (const id of runs) {
         if (state.recipes[id]) continue;

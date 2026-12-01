@@ -1183,18 +1183,19 @@ describe('RecipeService', () => {
       expect(adjustedRecipe[RecipeId.Coal].cost).toEqual(rational(2n));
     });
 
-    it('should apply normal recipe and machine costs', () => {
+    it('scales declared recipe costs by the cost factor and uses machine costs otherwise', () => {
       service.adjustCosts(
         Mocks.adjustedDataset.recipeIds,
         adjustedRecipe,
         Mocks.recipesStateInitial,
         {
           ...Mocks.costs,
-          electric: rational.zero
+          factor: rational(2n),
+          electric: rational.zero,
         },
         Mocks.adjustedDataset,
       );
-      expect(adjustedRecipe[RecipeId.Coal].cost).toEqual(rational(1183n, 4n));
+      expect(adjustedRecipe[RecipeId.Coal].cost).toEqual(rational(200n));
       expect(adjustedRecipe[RecipeId.CopperCable].cost).toEqual(rational(9n));
     });
 

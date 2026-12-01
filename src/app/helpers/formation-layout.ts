@@ -6,12 +6,12 @@ interface Group {
   variables: Variable[];
 }
 
-/** Compact diagonal rows of up to four 5×5 fields. Each forge inlet serves both ports. */
+/** Count split forges in compact diagonal rows of up to four 5×5 fields. */
 export function formationLayout(
   model: Model,
   groups: Map<string, Group>,
   tolerance: number,
-): { single: Terms; split: Terms } {
+): Terms {
   const fieldsByDepth = new Map<number, Terms>();
   for (const [id, group] of groups) {
     const field = model.addVar({
@@ -33,8 +33,7 @@ export function formationLayout(
     fieldsByDepth.set(group.projections, terms);
   }
 
-  const single: Terms = [];
-  const split: Terms = [];
+  const forges: Terms = [];
   const ends: Terms = [];
   const multiProjectionEnds: Terms = [];
   for (const [depth, fields] of fieldsByDepth) {
@@ -56,9 +55,8 @@ export function formationLayout(
         previous = Math.min(2, depth - previous);
         shared += previous;
       }
-      const singles = depth * length - 2 * shared;
-      if (singles) single.push([blocks, singles]);
-      if (shared) split.push([blocks, shared]);
+      // Each projection uses one forge unless a neighbour shares its second port.
+      forges.push([blocks, depth * length - shared]);
       if (length === 1 || (length === 3 && depth <= 2)) {
         ends.push([blocks, 1]);
         if (depth >= 2) multiProjectionEnds.push([blocks, 1]);
@@ -72,11 +70,10 @@ export function formationLayout(
   function shareEnds(terms: Terms): void {
     const pairs = model.addVar({ type: 'integer', lb: 0 });
     model.addConstr({ coeffs: [...terms, [pairs, -2]], lb: 0, ub: 1 });
-    single.push([pairs, -2]);
-    split.push([pairs, 1]);
+    forges.push([pairs, -1]);
   }
   if (fieldsByDepth.size > 1) shareEnds(ends);
   if ([...fieldsByDepth.keys()].filter((depth) => depth >= 2).length > 1)
     shareEnds(multiProjectionEnds);
-  return { single, split };
+  return forges;
 }

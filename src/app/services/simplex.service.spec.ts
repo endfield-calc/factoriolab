@@ -1,9 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
-import {
-  environmentFurnace,
-  environmentSplitFurnace,
-} from '~/helpers/environment-runs';
+import { environmentSplitFurnace } from '~/helpers/environment-runs';
 import {
   AdjustedRecipe,
   finalizeRecipe,
@@ -712,76 +709,83 @@ describe('SimplexService', () => {
     });
 
 
-    it('uses compact single and paired formations around the 25-position boundary', () => {
+    it('uses compact formations around the 25-position boundary', () => {
       const source = recipe('formation_magic_ming_item_copper_ming_1');
       const other = recipe('formation_magic_ming_item_xiranite_ming_1');
-      const runs = [
-        run(environmentFurnace, 'gas_xiranite'),
-        run(environmentSplitFurnace, 'gas_xiranite'),
-      ];
+      const runs = [run(environmentSplitFurnace, 'gas_xiranite')];
       const count = (
         first: number,
         second = 0,
-        overrides?: Record<string, number>,
-      ): number[] => {
+        manual?: number,
+      ): number => {
         const state = fixture(
           [objective(source, first), objective(other, second)],
           runs,
         );
-        if (overrides)
-          state.environmentOverrides = Object.fromEntries(
-            Object.entries(overrides).map(([id, value]) => [
-              id,
-              rational(value),
-            ]),
-          );
-        const result = solve(state);
-        return [
-          result[environmentFurnace] ?? 0,
-          result[environmentSplitFurnace] ?? 0,
-        ];
+        if (manual != null)
+          state.environmentOverrides = { [environmentSplitFurnace]: rational(manual) };
+        return solve(state)[environmentSplitFurnace] ?? 0;
       };
-      expect(count(25)).toEqual([1, 0]);
-      expect(count(0.0005)).toEqual([1, 0]);
-      expect(count(25.0005)).toEqual([0, 1]);
-      expect(count(25.002)).toEqual([0, 1]);
-      expect(count(50)).toEqual([0, 1]);
-      expect(count(50.002)).toEqual([1, 1]);
-      expect(count(15, 10)).toEqual([1, 0]);
-      expect(count(25, 0, { [environmentSplitFurnace]: 0 })).toEqual([1, 0]);
-      expect(count(25.002, 0, { [environmentSplitFurnace]: 0 })).toEqual([
-        2, 0,
-      ]);
-      expect(count(25, 0, { [environmentFurnace]: 0 })).toEqual([0, 1]);
-      expect(count(25.002, 0, { [environmentFurnace]: 0 })).toEqual([0, 1]);
-      expect(count(25, 0, { [environmentSplitFurnace]: 5 })).toEqual([0, 5]);
+      expect(count(25)).toBe(1);
+      expect(count(0.0005)).toBe(1);
+      expect(count(25.0005)).toBe(1);
+      expect(count(25.002)).toBe(1);
+      expect(count(50)).toBe(1);
+      expect(count(50.002)).toBe(2);
+      expect(count(15, 10)).toBe(1);
+      expect(count(25, 0, 0)).toBe(0);
+      expect(count(25.002, 0, 0)).toBe(0);
+      expect(count(25, 0, 5)).toBe(5);
+      expect(count(25, 0, 1.5)).toBe(1.5);
+      expect(count(0, 0, 5)).toBe(0);
     });
 
     it('uses four projections for a second-level balance formation', () => {
       const source = recipe('formation_magic_heng_item_copper_enr_heng_2');
-      const runs = [
-        run(environmentFurnace, 'gas_xiranite'),
-        run(environmentSplitFurnace, 'gas_xiranite'),
-      ];
+      const runs = [run(environmentSplitFurnace, 'gas_xiranite')];
       const single = solve(fixture([objective(source, 25)], runs));
-      expect(single[environmentFurnace]).toBe(4);
-      expect(single[environmentSplitFurnace] ?? 0).toBe(0);
+      expect(single[environmentSplitFurnace]).toBe(4);
       const paired = solve(fixture([objective(source, 25.002)], runs));
-      expect(paired[environmentFurnace]).toBe(4);
-      expect(paired[environmentSplitFurnace]).toBe(2);
+      expect(paired[environmentSplitFurnace]).toBe(6);
     });
 
     it('shares split furnaces across compact rows and formations of different levels', () => {
       const fourth = recipe('formation_magic_ming_item_copper_ming_4');
       const first = recipe('formation_magic_ming_item_copper_ming_1');
       const second = recipe('formation_magic_ming_item_copper_ming_2');
-      const runs = [run(environmentFurnace, 'gas_xiranite'), run(environmentSplitFurnace, 'gas_xiranite')];
+      const runs = [run(environmentSplitFurnace, 'gas_xiranite')];
       const large = solve(fixture([objective(fourth, 51)], runs));
-      expect(large[environmentFurnace]).toBe(4);
-      expect(large[environmentSplitFurnace]).toBe(4);
+      expect(large[environmentSplitFurnace]).toBe(8);
       const mixed = solve(fixture([objective(first, 1), objective(second, 1)], runs));
-      expect(mixed[environmentFurnace]).toBe(1);
-      expect(mixed[environmentSplitFurnace]).toBe(1);
+      expect(mixed[environmentSplitFurnace]).toBe(2);
+    });
+
+    it('accounts for gas used by each split forge and restores automatic calculation', () => {
+      const source = recipe('formation_magic_ming_item_copper_ming_4');
+      const support = run(environmentSplitFurnace, 'gas_xiranite');
+      const calculate = (manual?: number) => {
+        const state = fixture([objective(source, 1)], [support]);
+        if (manual != null)
+          state.environmentOverrides = { [environmentSplitFurnace]: rational(manual) };
+        const result = service.glpk(state);
+        expect(result.status).toBe('optimal');
+        expect(result.error).toBeFalse();
+        return result;
+      };
+
+      const automatic = calculate();
+      expect(automatic.recipes[environmentSplitFurnace]).toEqual(rational(4));
+      expect(automatic.unproduceable['gas_xiranite'].mul(rational(60)))
+        .toEqual(rational(24));
+      const disabled = calculate(0);
+      expect(disabled.recipes[environmentSplitFurnace] ?? rational.zero)
+        .toEqual(rational.zero);
+      expect(disabled.unproduceable['gas_xiranite'] ?? rational.zero)
+        .toEqual(rational.zero);
+      const restored = calculate();
+      expect(restored.recipes[environmentSplitFurnace]).toEqual(rational(4));
+      expect(restored.unproduceable['gas_xiranite'].mul(rational(60)))
+        .toEqual(rational(24));
     });
 
     it('does not open extra automatic forges merely to consume surplus gas', () => {
@@ -803,17 +807,11 @@ describe('SimplexService', () => {
         cost: rational.one,
       };
       finalizeRecipe(gas);
-      const runs = [run(environmentFurnace, 'gas_xiranite'), run(environmentSplitFurnace, 'gas_xiranite')];
-      for (const manual of [environmentFurnace, environmentSplitFurnace]) {
-        const state = fixture([objective(source, 1), objective(gas, 1)], runs);
-        state.requireMachinesOutput = false;
-        state.costs = { ...state.costs, surplus: rational(1000) };
-        state.environmentOverrides = { [manual]: rational.zero };
-        const result = solve(state);
-        expect(result[manual] ?? 0).toBe(0);
-        const automatic = manual === environmentFurnace ? environmentSplitFurnace : environmentFurnace;
-        expect(result[automatic]).toBe(1);
-      }
+      const runs = [run(environmentSplitFurnace, 'gas_xiranite')];
+      const state = fixture([objective(source, 1), objective(gas, 1)], runs);
+      state.requireMachinesOutput = false;
+      state.costs = { ...state.costs, surplus: rational(1000) };
+      expect(solve(state)[environmentSplitFurnace]).toBe(1);
     });
 
     it('includes environment devices needed by a device fuel supply chain', () => {
@@ -823,7 +821,6 @@ describe('SimplexService', () => {
       const xiraniteGas = recipe('gas_xiranite');
       const support = [
         run(inertRun, 'gas_inert'),
-        run(environmentFurnace, 'gas_xiranite'),
         run(environmentSplitFurnace, 'gas_xiranite'),
       ];
       const available = [furnaceProduct, inertGas, xiraniteGas];
@@ -872,13 +869,13 @@ describe('SimplexService', () => {
         data,
       );
       expect(new Set(state.environmentRunIds)).toEqual(
-        new Set([inertRun, environmentFurnace, environmentSplitFurnace]),
+        new Set([inertRun, environmentSplitFurnace]),
       );
       expect(state.recipes[furnaceProduct.id]).toBeDefined();
       expect(state.recipes[inertGas.id]).toBeDefined();
       expect(state.recipes[xiraniteGas.id]).toBeDefined();
       const result = solve(state);
-      expect(result[environmentFurnace]).toBe(1);
+      expect(result[environmentSplitFurnace]).toBe(1);
       expect(result[inertRun]).toBe(1);
       expect(result[inertGas.id]).toBeGreaterThan(0);
       expect(result[xiraniteGas.id]).toBeGreaterThan(0);

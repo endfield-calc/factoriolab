@@ -254,7 +254,7 @@ describe('RouterService', () => {
     it('preserves manual environment counts in bare and compressed links', async () => {
       const overrides = {
         environment_run_vaporizer_1_gas_inert: rational.zero,
-        environment_run_magic_spawner_1: rational(5n, 3n),
+        environment_run_magic_spawner_2: rational(5n, 3n),
       };
       const zipped = service.zipState({
         objectives: {},
@@ -264,7 +264,10 @@ describe('RouterService', () => {
         settings: {
           ...initialSettingsState,
           modId: 'aef',
-          environmentOverrides: overrides,
+          environmentOverrides: {
+            ...overrides,
+            environment_run_magic_spawner_1: rational(7n),
+          },
         },
         data: Mocks.dataset,
         hash: Mocks.modHash,
@@ -272,6 +275,12 @@ describe('RouterService', () => {
       expect(zipped.config.bare.env).toEqual(zipped.config.hash.env);
       expect(zipped.config.bare.env).toContain(
         'environment_run_vaporizer_1_gas_inert~0',
+      );
+      expect(zipped.config.bare.env).toContain(
+        'environment_run_magic_spawner_2~5/3',
+      );
+      expect(zipped.config.bare.env).not.toContain(
+        'environment_run_magic_spawner_1',
       );
 
       const compressed = await service.getHashParams({
@@ -317,7 +326,9 @@ describe('RouterService', () => {
         env: [
           [
             'environment_run_vaporizer_1_gas_inert~bad',
-            'environment_run_magic_spawner_1~1/0',
+            'environment_run_magic_spawner_2~1/0',
+            'environment_run_magic_spawner_1~7',
+            'environment_run_magic_spawner_2~-1',
             'environment_run_magic_spawner_2~0',
             'environment_run_vaporizer_1_gas_acid~3',
             'environment_run_unknown~9',

@@ -6,7 +6,6 @@ import { rational } from '~/models/rational';
 
 const inert = 'environment_run_vaporizer_1_gas_inert';
 const acid = 'environment_run_vaporizer_1_gas_acid';
-export const environmentFurnace = 'environment_run_magic_spawner_1';
 export const environmentSplitFurnace = 'environment_run_magic_spawner_2';
 
 // FactoryMachineCraftTable.gasEnv distinguishes the ambient gas from ingredients.
@@ -19,29 +18,28 @@ const gasEnvironments: Record<string, string> = {
 
 export function environmentDemand(
   recipe: Recipe,
-): { gas?: string; formation?: string; projections?: number } | undefined {
+):
+  | { runId: string; formation?: { id: string; projections: number } }
+  | undefined {
   const gas = gasEnvironments[recipe.id];
-  if (gas) return { gas };
+  if (gas) return { runId: gas };
   if (!recipe.flags.has('formation')) return;
   const formation = recipe.producers[0];
   const match = /^formation_magic_(ming|hui|heng)_(\d+)$/.exec(formation);
   if (!match) return;
   // Each equilibrium level requires a light and a dark projection.
   return {
-    formation,
-    projections: Number(match[2]) * (match[1] === 'heng' ? 2 : 1),
+    runId: environmentSplitFurnace,
+    formation: {
+      id: formation,
+      projections: Number(match[2]) * (match[1] === 'heng' ? 2 : 1),
+    },
   };
 }
 
 const runs = [
   [inert, 'vaporizer_1', 'gas_inert', 'gas_inert'],
   [acid, 'vaporizer_1', 'gas_acid', 'gas_acid'],
-  [
-    environmentFurnace,
-    'magic_spawner_1',
-    'gas_xiranite',
-    'formation_magic_ming_1',
-  ],
   [
     environmentSplitFurnace,
     'magic_spawner_2',
@@ -59,12 +57,6 @@ const machineNames = {
     zh: '气体散布机',
     ja: 'ガス散布機',
     ru: 'Модуль рассеивания газа',
-  },
-  magic_spawner_1: {
-    en: 'Forge of Luminance',
-    zh: '明晦炉',
-    ja: '晦明炉',
-    ru: 'Световая кузница',
   },
   magic_spawner_2: {
     en: 'Bipolar Forge of Luminance',

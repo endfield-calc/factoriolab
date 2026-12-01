@@ -16,7 +16,11 @@ import {
 } from '~/store/settings.service';
 import { TestModule } from '~/tests';
 
-import { environmentDemand, environmentRunIds } from './environment-runs';
+import {
+  environmentDemand,
+  environmentRunIds,
+  environmentSplitFurnace,
+} from './environment-runs';
 
 describe('Endfield environment data', () => {
   it('uses the live catalog and keeps device operations out of pickers and general gas disposal', () => {
@@ -67,9 +71,16 @@ describe('Endfield environment data', () => {
     const demands = base.recipeIds.map((id) =>
       environmentDemand(base.recipeEntities[id]),
     );
-    expect(demands.filter((d) => d?.gas).length).toBe(4);
+    expect(demands.filter((d) => d && !d.formation).length).toBe(4);
     expect(demands.filter((d) => d?.formation).length).toBe(20);
     expect(environmentDemand(base.recipeEntities['gas_inert'])).toBeUndefined();
+    expect(new Set(environmentRunIds)).toEqual(new Set([
+      'environment_run_vaporizer_1_gas_inert',
+      'environment_run_vaporizer_1_gas_acid',
+      environmentSplitFurnace,
+    ]));
+    expect(base.recipeEntities['environment_run_magic_spawner_1']).toBeUndefined();
+    expect(adjusted.adjustedRecipe['environment_run_magic_spawner_1']).toBeUndefined();
     for (const id of environmentRunIds) {
       const recipe = adjusted.adjustedRecipe[id];
       const fuel = Object.keys(recipe.in)[0];
@@ -84,5 +95,6 @@ describe('Endfield environment data', () => {
       expect(base.iconEntities[id]).toBeDefined();
     }
     expect(base.itemEntities['magic_spawner_2'].name).toBe('分影明晦炉');
+    expect(base.machineEntities['magic_spawner_2'].size).toEqual([5, 5]);
   });
 });

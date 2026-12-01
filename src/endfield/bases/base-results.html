@@ -1,0 +1,173 @@
+@if (plan.mode() === 'draft') {
+  <lab-steps [focus]="focus()" [selectedId]="selectedId()" />
+} @else {
+  @let result = calculation.result();
+  @let data = settings.dataset();
+  @let suffix = settings.displayRateInfo().suffix | translate;
+  @if (result.resultType !== 'solved') {
+    <p role="status" class="py-2">
+      {{
+        'endfield.bases.' +
+          (calculation.calculating()
+            ? 'calculating'
+            : result.numericalFailure
+              ? 'numericalFailure'
+              : result.resultType === 'skipped'
+                ? 'empty'
+                : result.resultType) | translate
+      }}
+    </p>
+    @if (calculation.workerError(); as error) {
+      <p role="alert">{{ error.message }}</p>
+    }
+    @if (
+      result.resultType === 'failed' && calculation.missingTargets().length
+    ) {
+      <p>{{ 'endfield.bases.unavailable' | translate }}</p>
+      @for (
+        target of calculation.missingTargets();
+        track target.base + target.id
+      ) {
+        <button
+          type="button"
+          labButton
+          [text]="
+            ('endfield.bases.names.' + target.base | translate) +
+            ' · ' +
+            target.name
+          "
+          (click)="plan.selectBase(target.base)"
+        ></button>
+      }
+    }
+  } @else {
+    @for (entry of regions(); track entry.region) {
+      <section
+        class="my-3 gap-2 flex flex-col"
+        [attr.aria-label]="data.locationRecord[entry.region]?.name"
+      >
+        <h3 class="text-xl">
+          {{ data.locationRecord[entry.region]?.name }} ·
+          {{ 'endfield.bases.warehouse' | translate }}
+        </h3>
+        <div class="gap-6 flex flex-wrap items-start">
+          @for (section of ['external', 'final']; track section) {
+            @let amounts =
+              section === 'final'
+                ? entry.inventory.inventory
+                : entry.inventory.external;
+            @if (entries(amounts).length) {
+              <div>
+                <h4 class="font-semibold">
+                  {{ 'endfield.bases.' + section | translate }}
+                </h4>
+                @for (row of entries(amounts); track row[0]) {
+                  <div
+                    [class.text-brand-400]="
+                      selectedId() ===
+                      section + '|' + entry.region + '|' + row[0]
+                    "
+                  >
+                    {{ data.itemRecord[row[0]].name }} · {{ rate(row[1])
+                    }}{{ suffix }}
+                  </div>
+                }
+              </div>
+            }
+          }
+          @if (entry.inventory.supplySteps.length) {
+            <div>
+              <h4 class="font-semibold">
+                {{ 'endfield.bases.supply' | translate }}
+              </h4>
+              @for (step of entry.inventory.supplySteps; track step.id) {
+                @if (step.recipe && step.machines) {
+                  <div>
+                    {{ step.recipe.name }} ·
+                    {{ quantity(step.machines) }}
+                    {{ 'endfield.bases.machines' | translate }}
+                  </div>
+                }
+              }
+            </div>
+          }
+        </div>
+        @for (base of entry.sites; track base.id) {
+          <details
+            class="rounded px-3 py-2 border border-gray-600"
+            [open]="
+              plan.selected() === base.id ||
+              selectedId()?.startsWith(base.id + '|')
+            "
+          >
+            <summary class="font-semibold cursor-pointer">
+              {{ 'endfield.bases.names.' + base.id | translate }}
+            </summary>
+            <div class="gap-6 py-2 flex flex-wrap">
+              @for (section of ['received', 'delivered']; track section) {
+                @let amounts =
+                  section === 'received'
+                    ? base.warehouse.input
+                    : base.warehouse.output;
+                @if (entries(amounts).length) {
+                  <div>
+                    <h4>{{ 'endfield.bases.' + section | translate }}</h4>
+                    @for (row of entries(amounts); track row[0]) {
+                      <div>
+                        {{ data.itemRecord[row[0]].name }} · {{ rate(row[1])
+                        }}{{ suffix }}
+                      </div>
+                    }
+                  </div>
+                }
+              }
+              <table class="text-left">
+                <thead>
+                  <tr>
+                    <th>{{ 'endfield.bases.recipe' | translate }}</th>
+                    <th class="ps-3">
+                      {{ 'endfield.bases.machines' | translate }}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (step of base.steps; track step.id) {
+                    @if (step.recipe && step.machines) {
+                      <tr
+                        [class.text-brand-400]="
+                          selectedId() === base.id + '|' + step.id
+                        "
+                      >
+                        <td>
+                          <lab-icon [value]="step.recipe.id" type="recipe" />
+                          {{ step.recipe.name }}
+                        </td>
+                        <td class="ps-3">
+                          {{ quantity(step.machines) }}
+                        </td>
+                      </tr>
+                    }
+                  }
+                </tbody>
+              </table>
+            </div>
+          </details>
+        }
+      </section>
+    }
+    @if (result.transfers.length) {
+      <h3 class="text-xl">{{ 'endfield.bases.shipments' | translate }}</h3>
+      @for (
+        shipment of result.transfers;
+        track shipment.from + shipment.to + shipment.itemId
+      ) {
+        <p>
+          {{ data.locationRecord[shipment.from]?.name }} →
+          {{ data.locationRecord[shipment.to]?.name }} ·
+          {{ data.itemRecord[shipment.itemId]?.name }} · {{ rate(shipment.rate)
+          }}{{ suffix }}
+        </p>
+      }
+    }
+  }
+}

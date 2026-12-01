@@ -211,4 +211,12 @@
   </div>
 </div>
 
+<lab-endfield-environment-objectives
+  [runs]="result().environmentRuns ?? {}"
+  [overrides]="endfieldStore.state().environmentOverrides"
+  [recipes]="recipesStore.adjustedDataset().recipeRecord"
+  (overrideChange)="
+    endfieldStore.setEnvironmentOverride($event.id, $event.value)
+  "
+></lab-endfield-environment-objectives>
 <lab-message [message]="objectivesStore.message()"></lab-message>

@@ -360,6 +360,22 @@ describe('Solver', () => {
       const result = service['getSolution'](state);
       expect(result.resultType).toEqual('failed');
     });
+
+    it('preserves a feasible status when the recovered plan is not proven optimal', () => {
+      spyOn<any>(service, 'glpk').and.returnValue({
+        status: 'feasible',
+        error: false,
+        surplus: {},
+        recipes: {},
+        unproduceable: {},
+        excluded: {},
+        cost: rational.one,
+        time: 1,
+      });
+      const result = service['getSolution'](getState());
+      expect(result.resultType).toBe('solved');
+      expect(result.simplexStatus).toBe('feasible');
+    });
   });
 
   describe('itemCost', () => {

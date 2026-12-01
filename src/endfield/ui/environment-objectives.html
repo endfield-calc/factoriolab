@@ -1,0 +1,34 @@
+@if (entries().length) {
+  <section
+    class="gap-2 flex flex-col"
+    [attr.aria-label]="'endfield.environment.title' | translate"
+  >
+    <p>{{ 'endfield.environment.note' | translate }}</p>
+    @for (entry of entries(); track entry[0]) {
+      @let id = entry[0];
+      <div class="gap-2 flex flex-wrap items-center">
+        <span class="gap-1 min-w-48 flex items-center">
+          <lab-icon [value]="id" type="recipe"></lab-icon>
+          {{ recipes()[id]?.name ?? id }}
+        </span>
+        <lab-input-number
+          class="w-32"
+          [ariaLabel]="recipes()[id]?.name ?? id"
+          [value]="overrides()[id] ?? entry[1]"
+          (input)="markEdited(id)"
+          (focusout)="finishEdit(id, $event)"
+          (keydown.enter)="finishEdit(id, $event)"
+          (valueChange)="setValue(id, $event)"
+        ></lab-input-number>
+        <span>{{ 'endfield.environment.machines' | translate }}</span>
+        <button
+          type="button"
+          labButton
+          text="endfield.environment.auto"
+          [disabled]="overrides()[id] == null"
+          (click)="reset(id)"
+        ></button>
+      </div>
+    }
+  </section>
+}

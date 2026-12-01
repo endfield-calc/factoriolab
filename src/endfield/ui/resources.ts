@@ -18,6 +18,11 @@ import { TranslatePipe } from '~/translate/translate-pipe';
 import { updateSetIds } from '~/utils/set';
 
 import {
+  BasePlanStore,
+  regionIds,
+  regionResourceRates,
+} from '../bases/base-plan';
+import {
   EndfieldDomain,
   EndfieldName,
   EndfieldSettlement,
@@ -50,17 +55,33 @@ const waterRecipeIds = ['sewage-treat', 'sewage-treat-export'];
   host: { class: 'block' },
 })
 export class EndfieldResources {
+  protected readonly plan = inject(BasePlanStore);
   protected readonly store = inject(EndfieldStore);
   protected readonly settingsStore = inject(SettingsStore);
   protected readonly preferences = inject(PreferencesStore);
-  protected readonly resources = resourceIds;
   protected readonly ovenId = ovenId;
   protected readonly regions = computed(
     () => this.settingsStore.endfieldData()?.domains ?? [],
   );
+  protected readonly activeRegion = computed(() =>
+    this.presetRegion(this.plan.region()),
+  );
+  protected readonly shownResources = computed(() =>
+    this.plan.mode() === 'bases'
+      ? resourceIds.filter((id) =>
+          this.activeRegion()?.mineSummary.some((mine) => mine.itemId === id),
+        )
+      : resourceIds,
+  );
   /** The resource model stores physical rates per second; the editor uses per minute. */
   protected readonly ratesPerMinute = computed(() => {
-    const rates = this.store.state().resourceLimits.rates;
+    const rates =
+      this.plan.mode() === 'bases'
+        ? regionResourceRates(
+            this.activeRegion(),
+            this.plan.resourceOverrides()[this.plan.region()],
+          )
+        : this.store.state().resourceLimits.rates;
     return Object.fromEntries(
       resourceIds.map((id) => [id, rates[id].mul(rational(60))] as const),
     ) as Record<ResourceId, Rational>;
@@ -73,7 +94,9 @@ export class EndfieldResources {
   protected readonly transferSources = computed(() =>
     transferSourceOptions(
       this.settingsStore.transferData(),
-      this.settingsStore.settings().locationIds,
+      this.plan.mode() === 'bases'
+        ? new Set(regionIds)
+        : this.settingsStore.settings().locationIds,
     ).map((source) => ({
       value: source.locationId,
       label:
@@ -149,17 +172,13 @@ export class EndfieldResources {
     const state = this.store.state();
     const settings = this.settingsStore.settings();
     const defaults = createEndfieldState();
-    const rates = { ...defaults.resourceLimits.rates };
-    for (const mine of region.mineSummary) {
-      const id = resourceIds.find((value) => value === mine.itemId);
-      if (id != null)
-        rates[id] = rational(mine.outputPerMinute).div(rational(60));
-    }
+    const rates = regionResourceRates(region);
     const jinlong = preset === 'jinlong';
     const next = {
       ...defaults,
       electric: state.electric,
       activityModes: state.activityModes,
+      environmentOverrides: state.environmentOverrides,
       resourceLimits: { enabled: true, rates },
       machineLimits: {
         enabled: jinlong,
@@ -195,6 +214,7 @@ export class EndfieldResources {
       ...createEndfieldState(),
       electric: state.electric,
       activityModes: state.activityModes,
+      environmentOverrides: state.environmentOverrides,
     };
     const patch = {
       locationIds: new Set(settings.defaultLocationIds),
@@ -216,6 +236,15 @@ export class EndfieldResources {
   }
 
   protected updateRate(id: ResourceId, value: Rational): void {
+    if (this.plan.mode() === 'bases') {
+      this.plan.setResource(
+        this.plan.region(),
+        id,
+        value.div(rational(60)),
+        regionResourceRates(this.activeRegion())[id],
+      );
+      return;
+    }
     const state = this.store.state();
     this.store.apply({
       resourceLimits: {

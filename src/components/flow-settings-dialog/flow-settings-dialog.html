@@ -51,6 +51,14 @@
   }
 
   <lab-checkbox
+    label="flowSettings.simplify"
+    labTooltip="flowSettings.simplifyTooltip"
+    labTooltipPosition="adjacent"
+    [ngModel]="editValue().simplify"
+    (ngModelChange)="apply({ simplify: $event })"
+  ></lab-checkbox>
+
+  <lab-checkbox
     label="flowSettings.hideExcluded"
     labTooltip="flowSettings.hideExcludedTooltip"
     labTooltipPosition="adjacent"

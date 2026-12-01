@@ -76,6 +76,19 @@ describe('InputNumber', () => {
   });
 
   describe('onChange', () => {
+    it('restores blank required inputs and accepts an explicit zero', () => {
+      setInputs(fixture, { required: true, value: rational(18) });
+      for (const blank of ['', '  ']) {
+        component['text'].set(blank);
+        component.onChange(new Event('input'));
+        component.onChange(new Event('blur'));
+        expect(component.value()).toEqual(rational(18));
+        expect(component['text']()).toBe('18');
+      }
+      component['text'].set('0');
+      component.onChange(new Event('blur'));
+      expect(component.value()).toEqual(rational.zero);
+    });
     it('should next the valueChange and set the text', () => {
       component['text'].set('123');
       spyOn(component['valueChange'], 'next');

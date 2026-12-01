@@ -1024,790 +1024,802 @@
       "color": "#999b99"
     },
     {
-      "id": "miner_2",
+      "id": "magic_spawner_2",
       "x": 448,
       "y": 576,
-      "color": "#848586"
+      "color": "#a8a59e"
+    },
+    {
+      "id": "miner_2",
+      "x": 512,
+      "y": 576,
+      "color": "#878785"
     },
     {
       "id": "miner_3",
-      "x": 512,
+      "x": 576,
       "y": 576,
-      "color": "#938b89"
+      "color": "#93888a"
     },
     {
       "id": "miner_4",
-      "x": 576,
+      "x": 640,
       "y": 576,
-      "color": "#8f8c8a"
+      "color": "#8d8e8a"
     },
     {
       "id": "mix_pool_1",
-      "x": 640,
+      "x": 704,
       "y": 576,
-      "color": "#898a8e"
+      "color": "#89898e"
     },
     {
       "id": "mix_pool_2",
-      "x": 704,
+      "x": 768,
       "y": 576,
-      "color": "#85857a"
+      "color": "#878779"
     },
     {
       "id": "phase_trans_1",
-      "x": 768,
+      "x": 832,
       "y": 576,
-      "color": "#939791"
+      "color": "#929790"
     },
     {
       "id": "phase_trans_2",
-      "x": 832,
+      "x": 896,
       "y": 576,
-      "color": "#7e7f7c"
+      "color": "#7d7e7c"
     },
     {
       "id": "planter_1",
-      "x": 896,
+      "x": 960,
       "y": 576,
-      "color": "#7d827c"
+      "color": "#7d817e"
     },
     {
       "id": "power_sta_1",
-      "x": 960,
+      "x": 1024,
       "y": 576,
-      "color": "#919da2"
+      "color": "#909ea0"
     },
     {
       "id": "pump_1",
-      "x": 1024,
+      "x": 1088,
       "y": 576,
-      "color": "#8c8e84"
+      "color": "#8e8e85"
     },
     {
       "id": "pump_2",
-      "x": 1088,
-      "y": 576,
-      "color": "#8a8279"
+      "x": 0,
+      "y": 640,
+      "color": "#888078"
     },
     {
       "id": "seedcol_1",
-      "x": 0,
+      "x": 64,
       "y": 640,
-      "color": "#747c74"
+      "color": "#757d74"
     },
     {
       "id": "shaper_1",
-      "x": 64,
+      "x": 128,
       "y": 640,
-      "color": "#919190"
+      "color": "#919391"
     },
     {
       "id": "thickener_1",
-      "x": 128,
+      "x": 192,
       "y": 640,
-      "color": "#898b89"
+      "color": "#8a8a89"
     },
     {
       "id": "tools_asm_mc_1",
-      "x": 192,
+      "x": 256,
       "y": 640,
-      "color": "#868a89"
+      "color": "#858b89"
+    },
+    {
+      "id": "vaporizer_1",
+      "x": 320,
+      "y": 640,
+      "color": "#a4a5a6"
     },
     {
       "id": "winder_1",
-      "x": 256,
+      "x": 384,
       "y": 640,
-      "color": "#959791"
+      "color": "#969491"
     },
     {
       "id": "xiranite_oven_1",
-      "x": 320,
+      "x": 448,
       "y": 640,
-      "color": "#a0a59a"
+      "color": "#a3a599"
     },
     {
       "id": "InN_zV0Bo",
-      "x": 384,
+      "x": 512,
       "y": 640,
-      "color": "#a2a8a5"
+      "color": "#a1aaa4"
     },
     {
       "id": "mokYxBo_D",
-      "x": 448,
+      "x": 576,
       "y": 640,
-      "color": "#ab9971"
+      "color": "#aa9872"
     },
     {
       "id": "hOwR0Jem2",
-      "x": 512,
+      "x": 640,
       "y": 640,
-      "color": "#8d967c"
+      "color": "#8e947d"
     },
     {
       "id": "8qrUMcvDg",
-      "x": 576,
+      "x": 704,
       "y": 640,
-      "color": "#9abc6a"
+      "color": "#9abd69"
     },
     {
       "id": "aNhoXNVVI",
-      "x": 640,
+      "x": 768,
       "y": 640,
-      "color": "#4a4849"
+      "color": "#494a4b"
     },
     {
       "id": "Z2IEDQBer",
-      "x": 704,
+      "x": 832,
       "y": 640,
-      "color": "#625151"
+      "color": "#625152"
     },
     {
       "id": "xFsOz8GXn",
-      "x": 768,
+      "x": 896,
       "y": 640,
-      "color": "#615e53"
+      "color": "#615c51"
     },
     {
       "id": "xFMoNt_0-",
-      "x": 832,
+      "x": 960,
       "y": 640,
       "color": "#4e514e"
     },
     {
       "id": "tF0KCVMNv",
-      "x": 896,
+      "x": 1024,
       "y": 640,
-      "color": "#454449"
+      "color": "#45464a"
     },
     {
       "id": "lIwML7hJA",
-      "x": 960,
+      "x": 1088,
       "y": 640,
-      "color": "#4a4542"
+      "color": "#494542"
     },
     {
       "id": "wSTIJRUt2",
-      "x": 1024,
-      "y": 640,
-      "color": "#494e42"
+      "x": 0,
+      "y": 704,
+      "color": "#494d41"
     },
     {
       "id": "8f-XntBAi",
-      "x": 1088,
-      "y": 640,
-      "color": "#595146"
+      "x": 64,
+      "y": 704,
+      "color": "#5a5344"
     },
     {
       "id": "bfVwkel-1",
-      "x": 0,
+      "x": 128,
       "y": 704,
-      "color": "#494d4d"
+      "color": "#494e4d"
     },
     {
       "id": "UK3cw32jH",
-      "x": 64,
+      "x": 192,
       "y": 704,
-      "color": "#7a7b6c"
+      "color": "#78786e"
     },
     {
       "id": "EyVhscDqY",
-      "x": 128,
+      "x": 256,
       "y": 704,
-      "color": "#75665d"
+      "color": "#77655d"
     },
     {
       "id": "sJ497s081",
-      "x": 192,
+      "x": 320,
       "y": 704,
-      "color": "#705856"
+      "color": "#725857"
     },
     {
       "id": "EkYDieNFa",
-      "x": 256,
+      "x": 384,
       "y": 704,
-      "color": "#877d59"
+      "color": "#857e58"
     },
     {
       "id": "-5xQnlo_H",
-      "x": 320,
+      "x": 448,
       "y": 704,
-      "color": "#665447"
+      "color": "#655546"
     },
     {
       "id": "g6eZC2ckR",
-      "x": 384,
+      "x": 512,
       "y": 704,
-      "color": "#958a80"
+      "color": "#978881"
     },
     {
       "id": "QU3-0LfcJ",
-      "x": 448,
+      "x": 576,
       "y": 704,
-      "color": "#89855a"
+      "color": "#8a845b"
     },
     {
       "id": "JvK4hAcOl",
-      "x": 512,
+      "x": 640,
       "y": 704,
-      "color": "#b79091"
+      "color": "#b49293"
     },
     {
       "id": "SKXdzSG5F",
-      "x": 576,
+      "x": 704,
       "y": 704,
-      "color": "#aa8487"
+      "color": "#ab8586"
     },
     {
       "id": "BdMxTKvQP",
-      "x": 640,
+      "x": 768,
       "y": 704,
-      "color": "#a4967f"
+      "color": "#a5967d"
     },
     {
       "id": "7HEZZXQXi",
-      "x": 704,
+      "x": 832,
       "y": 704,
-      "color": "#cb9992"
+      "color": "#ca9891"
     },
     {
       "id": "1x5_iFxrl",
-      "x": 768,
+      "x": 896,
       "y": 704,
-      "color": "#bd9289"
+      "color": "#bd9288"
     },
     {
       "id": "grKjDDYLU",
-      "x": 832,
+      "x": 960,
       "y": 704,
-      "color": "#ca9885"
+      "color": "#cb9987"
     },
     {
       "id": "TIRc8l-Ov",
-      "x": 896,
+      "x": 1024,
       "y": 704,
-      "color": "#8d6258"
+      "color": "#8d6059"
     },
     {
       "id": "pSkp8UtzR",
-      "x": 960,
+      "x": 1088,
       "y": 704,
-      "color": "#a38183"
+      "color": "#a28383"
     },
     {
       "id": "-PLwC7rav",
-      "x": 1024,
-      "y": 704,
-      "color": "#996035"
+      "x": 0,
+      "y": 768,
+      "color": "#996334"
     },
     {
       "id": "-IDibphrv",
-      "x": 1088,
-      "y": 704,
-      "color": "#9e673b"
+      "x": 64,
+      "y": 768,
+      "color": "#9e653a"
     },
     {
       "id": "b06HlUyW9",
-      "x": 0,
+      "x": 128,
       "y": 768,
-      "color": "#79572c"
+      "color": "#7a552d"
     },
     {
       "id": "j2R9Yyfk7",
-      "x": 64,
+      "x": 192,
       "y": 768,
-      "color": "#664122"
+      "color": "#664323"
     },
     {
       "id": "tVuwQqAnt",
-      "x": 128,
+      "x": 256,
       "y": 768,
-      "color": "#8e6d3d"
+      "color": "#8d6e3f"
     },
     {
       "id": "OIsG_0_gQ",
-      "x": 192,
+      "x": 320,
       "y": 768,
-      "color": "#8e6f43"
+      "color": "#8c6d42"
     },
     {
       "id": "BTDiP1-WN",
-      "x": 256,
+      "x": 384,
       "y": 768,
-      "color": "#c5baa3"
+      "color": "#c4b9a1"
     },
     {
       "id": "--fy8JitE",
-      "x": 320,
+      "x": 448,
       "y": 768,
-      "color": "#c0b5be"
+      "color": "#c2b4be"
     },
     {
       "id": "XvL38FqFc",
-      "x": 384,
+      "x": 512,
       "y": 768,
-      "color": "#b8b1b5"
+      "color": "#b8b2b6"
     },
     {
       "id": "FVD_V1gkz",
-      "x": 448,
+      "x": 576,
       "y": 768,
-      "color": "#c2b09e"
+      "color": "#c1b09c"
     },
     {
       "id": "LESvbc0cp",
-      "x": 512,
+      "x": 640,
       "y": 768,
-      "color": "#b8beca"
+      "color": "#b8bdc9"
     },
     {
       "id": "3nEkFN4v3",
-      "x": 576,
+      "x": 704,
       "y": 768,
-      "color": "#c1b4b0"
+      "color": "#c0b5b3"
     },
     {
       "id": "F26jLFsSM",
-      "x": 640,
+      "x": 768,
       "y": 768,
-      "color": "#bcada9"
+      "color": "#bdaeaa"
     },
     {
       "id": "ynGeJZzIH",
-      "x": 704,
+      "x": 832,
       "y": 768,
-      "color": "#dca57b"
+      "color": "#dda57b"
     },
     {
       "id": "ugzGGeljq",
-      "x": 768,
+      "x": 896,
       "y": 768,
-      "color": "#bd9e8e"
+      "color": "#bd9c8d"
     },
     {
       "id": "6cFT0YI85",
-      "x": 832,
+      "x": 960,
       "y": 768,
-      "color": "#bda19b"
+      "color": "#bea298"
     },
     {
       "id": "MzFhhwu9q",
-      "x": 896,
+      "x": 1024,
       "y": 768,
-      "color": "#b59891"
+      "color": "#b59b91"
     },
     {
       "id": "ngnifkfVC",
-      "x": 960,
+      "x": 1088,
       "y": 768,
-      "color": "#aeb2b0"
+      "color": "#adb1b2"
     },
     {
       "id": "3yH_sUEon",
-      "x": 1024,
-      "y": 768,
-      "color": "#8dafa5"
+      "x": 0,
+      "y": 832,
+      "color": "#8caea4"
     },
     {
       "id": "4N6PISlNQ",
-      "x": 1088,
-      "y": 768,
-      "color": "#a1c5ae"
+      "x": 64,
+      "y": 832,
+      "color": "#a2c6ac"
     },
     {
       "id": "08QnmafUO",
-      "x": 0,
+      "x": 128,
       "y": 832,
-      "color": "#b0ba94"
+      "color": "#b1ba95"
     },
     {
       "id": "4uTTruYze",
-      "x": 64,
+      "x": 192,
       "y": 832,
-      "color": "#aab68c"
+      "color": "#a9b58e"
     },
     {
       "id": "VM4dhho2c",
-      "x": 128,
+      "x": 256,
       "y": 832,
-      "color": "#a5b6a1"
+      "color": "#a7b6a1"
     },
     {
       "id": "eAPSNjYPO",
-      "x": 192,
+      "x": 320,
       "y": 832,
-      "color": "#9dad9a"
+      "color": "#9ead98"
     },
     {
       "id": "7aWLncdum",
-      "x": 256,
+      "x": 384,
       "y": 832,
-      "color": "#7b9299"
+      "color": "#799299"
     },
     {
       "id": "zSG48A1GN",
-      "x": 320,
+      "x": 448,
       "y": 832,
-      "color": "#6e8d78"
+      "color": "#6e8d7a"
     },
     {
       "id": "YP_fqgPjK",
-      "x": 384,
+      "x": 512,
       "y": 832,
-      "color": "#658299"
+      "color": "#668199"
     },
     {
       "id": "rCPd1tfS9",
-      "x": 448,
+      "x": 576,
       "y": 832,
-      "color": "#5e7d92"
+      "color": "#5e7d91"
     },
     {
       "id": "_8TyVapB6",
-      "x": 512,
+      "x": 640,
       "y": 832,
-      "color": "#8a9d99"
+      "color": "#899e9b"
     },
     {
       "id": "nvQgypPJO",
-      "x": 576,
+      "x": 704,
       "y": 832,
-      "color": "#92a59d"
+      "color": "#90a59e"
     },
     {
       "id": "9j2ca8fbD",
-      "x": 640,
+      "x": 768,
       "y": 832,
-      "color": "#859a97"
+      "color": "#859894"
     },
     {
       "id": "DxQbkoaDm",
-      "x": 704,
+      "x": 832,
       "y": 832,
-      "color": "#90a5a2"
+      "color": "#92a7a1"
     },
     {
       "id": "TqWZWVpY3",
-      "x": 768,
+      "x": 896,
       "y": 832,
-      "color": "#899c9c"
+      "color": "#899e9c"
     },
     {
       "id": "qA-EMB1fs",
-      "x": 832,
+      "x": 960,
       "y": 832,
-      "color": "#8a9f99"
+      "color": "#8b9d9a"
     },
     {
       "id": "Sjdqh9m2X",
-      "x": 896,
+      "x": 1024,
       "y": 832,
-      "color": "#95a29c"
+      "color": "#94a19d"
     },
     {
       "id": "VqJ8q3DQp",
-      "x": 960,
+      "x": 1088,
       "y": 832,
-      "color": "#979d9e"
+      "color": "#969f9c"
     },
     {
       "id": "fftXa_L3O",
-      "x": 1024,
-      "y": 832,
-      "color": "#909595"
+      "x": 0,
+      "y": 896,
+      "color": "#919694"
     },
     {
       "id": "nL57eW-eu",
-      "x": 1088,
-      "y": 832,
-      "color": "#a29f98"
+      "x": 64,
+      "y": 896,
+      "color": "#a39c9a"
     },
     {
       "id": "lpxYv1B-a",
-      "x": 0,
+      "x": 128,
       "y": 896,
-      "color": "#a19a94"
+      "color": "#a39b95"
     },
     {
       "id": "zbLLpntwq",
-      "x": 64,
+      "x": 192,
       "y": 896,
-      "color": "#8f989a"
+      "color": "#8e999a"
     },
     {
       "id": "vI10u14eE",
-      "x": 128,
+      "x": 256,
       "y": 896,
-      "color": "#8f9f9d"
+      "color": "#8d9e9c"
     },
     {
       "id": "e13iR_HPS",
-      "x": 192,
+      "x": 320,
       "y": 896,
-      "color": "#8a999a"
+      "color": "#89999a"
     },
     {
       "id": "TQnSxeYps",
-      "x": 256,
+      "x": 384,
       "y": 896,
-      "color": "#859a90"
+      "color": "#849b91"
     },
     {
       "id": "MN3RgE0QK",
-      "x": 320,
+      "x": 448,
       "y": 896,
-      "color": "#859996"
+      "color": "#879994"
     },
     {
       "id": "n1F3_H0xn",
-      "x": 384,
+      "x": 512,
       "y": 896,
-      "color": "#9c9381"
+      "color": "#9d9283"
     },
     {
       "id": "3H826tx7z",
-      "x": 448,
+      "x": 576,
       "y": 896,
-      "color": "#97897c"
+      "color": "#97897f"
     },
     {
       "id": "gMs3wV6Mc",
-      "x": 512,
+      "x": 640,
       "y": 896,
-      "color": "#797a7f"
+      "color": "#787a7d"
     },
     {
       "id": "LIU8uRWtP",
-      "x": 576,
+      "x": 704,
       "y": 896,
-      "color": "#77797b"
+      "color": "#767a79"
     },
     {
       "id": "MZA0Aj7xM",
-      "x": 640,
+      "x": 768,
       "y": 896,
-      "color": "#747e79"
+      "color": "#757e7b"
     },
     {
       "id": "21JXqNHcO",
-      "x": 704,
+      "x": 832,
       "y": 896,
-      "color": "#b29e95"
+      "color": "#b39d96"
     },
     {
       "id": "eNbizvaDC",
-      "x": 768,
+      "x": 896,
       "y": 896,
-      "color": "#a17e7b"
+      "color": "#a37c79"
     },
     {
       "id": "RSg0ZawgK",
-      "x": 832,
+      "x": 960,
       "y": 896,
-      "color": "#777576"
+      "color": "#767475"
     },
     {
       "id": "tnHAWZomJ",
-      "x": 896,
+      "x": 1024,
       "y": 896,
-      "color": "#7fb0b9"
+      "color": "#7db2b8"
     },
     {
       "id": "eVII5GgNz",
-      "x": 960,
+      "x": 1088,
       "y": 896,
-      "color": "#768475"
+      "color": "#768476"
     },
     {
       "id": "CZoh2vwOX",
-      "x": 1024,
-      "y": 896,
-      "color": "#697a68"
+      "x": 0,
+      "y": 960,
+      "color": "#6a7968"
     },
     {
       "id": "qUq983O5F",
-      "x": 1088,
-      "y": 896,
-      "color": "#727c76"
+      "x": 64,
+      "y": 960,
+      "color": "#707c75"
     },
     {
       "id": "KsAbKo-kL",
-      "x": 0,
+      "x": 128,
       "y": 960,
-      "color": "#7a8980"
+      "color": "#798881"
     },
     {
       "id": "vzHASkcwW",
-      "x": 64,
+      "x": 192,
       "y": 960,
-      "color": "#909495"
+      "color": "#939596"
     },
     {
       "id": "DCZK3_Hum",
-      "x": 128,
-      "y": 960,
-      "color": "#99a0a5"
-    },
-    {
-      "id": "PZWgDQOzb",
-      "x": 192,
-      "y": 960,
-      "color": "#9ba1a6"
-    },
-    {
-      "id": "YvRkgjni9",
       "x": 256,
       "y": 960,
       "color": "#9aa1a5"
     },
     {
-      "id": "u_hgkzqGZ",
+      "id": "PZWgDQOzb",
       "x": 320,
       "y": 960,
-      "color": "#939d9c"
+      "color": "#9ba1a4"
+    },
+    {
+      "id": "YvRkgjni9",
+      "x": 384,
+      "y": 960,
+      "color": "#99a2a6"
+    },
+    {
+      "id": "u_hgkzqGZ",
+      "x": 448,
+      "y": 960,
+      "color": "#909d9f"
     },
     {
       "id": "uE4Xzd-Nt",
-      "x": 384,
+      "x": 512,
       "y": 960,
-      "color": "#8d9a9a"
+      "color": "#8d9999"
     },
     {
       "id": "4FB5yychN",
-      "x": 448,
+      "x": 576,
       "y": 960,
-      "color": "#88959b"
+      "color": "#8a949a"
     },
     {
       "id": "5ReMJ-axh",
-      "x": 512,
+      "x": 640,
       "y": 960,
-      "color": "#6d5989"
+      "color": "#6c5a8a"
     },
     {
       "id": "rNYknIToK",
-      "x": 576,
+      "x": 704,
       "y": 960,
-      "color": "#6a5486"
+      "color": "#685586"
     },
     {
       "id": "D87_y4QHp",
-      "x": 640,
+      "x": 768,
       "y": 960,
-      "color": "#bcbeae"
+      "color": "#bdbdad"
     },
     {
       "id": "LChCprdXR",
-      "x": 704,
+      "x": 832,
       "y": 960,
-      "color": "#bcbda6"
+      "color": "#bebfa6"
     },
     {
       "id": "lG5pYr6_F",
-      "x": 768,
+      "x": 896,
       "y": 960,
-      "color": "#b5b9a9"
+      "color": "#b5baa9"
     },
     {
       "id": "NXpQnBpZJ",
-      "x": 832,
+      "x": 960,
       "y": 960,
-      "color": "#c6c3b2"
+      "color": "#c4c1b2"
     },
     {
       "id": "B33Y1xtAN",
-      "x": 896,
+      "x": 1024,
       "y": 960,
       "color": "#c9c2b5"
     },
     {
       "id": "Wy_OqDd79",
-      "x": 960,
+      "x": 1088,
       "y": 960,
-      "color": "#c0b9ae"
+      "color": "#c2baad"
     },
     {
       "id": "FRZxbTuQP",
-      "x": 1024,
-      "y": 960,
+      "x": 0,
+      "y": 1024,
       "color": "#bdbaa1"
     },
     {
       "id": "fpxipfxQ_",
-      "x": 1088,
-      "y": 960,
-      "color": "#b6baa9"
+      "x": 64,
+      "y": 1024,
+      "color": "#b5b9aa"
     },
     {
       "id": "WqhucJQl5",
-      "x": 0,
+      "x": 128,
       "y": 1024,
-      "color": "#bdc2b5"
+      "color": "#bfc0b5"
     },
     {
       "id": "0pLWUXtXS",
-      "x": 64,
+      "x": 192,
       "y": 1024,
-      "color": "#b9bdb6"
+      "color": "#babdb4"
     },
     {
       "id": "PaI2yXcVi",
-      "x": 128,
+      "x": 256,
       "y": 1024,
-      "color": "#b7b8b1"
+      "color": "#b4bab3"
     },
     {
       "id": "be5cdHAfy",
-      "x": 192,
-      "y": 1024,
-      "color": "#bec1ac"
-    },
-    {
-      "id": "HsYpeEhwA",
-      "x": 256,
-      "y": 1024,
-      "color": "#bcc2b3"
-    },
-    {
-      "id": "tcIJgshsc",
       "x": 320,
       "y": 1024,
       "color": "#bdc1ae"
     },
     {
-      "id": "3XnGkDb8n",
+      "id": "HsYpeEhwA",
       "x": 384,
       "y": 1024,
-      "color": "#608775"
+      "color": "#bcc3b1"
+    },
+    {
+      "id": "tcIJgshsc",
+      "x": 448,
+      "y": 1024,
+      "color": "#bec0ad"
+    },
+    {
+      "id": "3XnGkDb8n",
+      "x": 512,
+      "y": 1024,
+      "color": "#618677"
     },
     {
       "id": "UhyW4h2jl",
-      "x": 448,
+      "x": 576,
       "y": 1024,
-      "color": "#627465"
+      "color": "#607566"
     },
     {
       "id": "o7qlvjIpX",
-      "x": 512,
+      "x": 640,
       "y": 1024,
-      "color": "#596e5b"
+      "color": "#586f58"
     },
     {
       "id": "5FnJGJYHD",
-      "x": 576,
+      "x": 704,
       "y": 1024,
-      "color": "#38514a"
+      "color": "#3a534b"
     },
     {
       "id": "tk28kQJ4M",
-      "x": 640,
+      "x": 768,
       "y": 1024,
-      "color": "#347b90"
+      "color": "#357a91"
     },
     {
       "id": "D9uBSezBN",
-      "x": 704,
+      "x": 832,
       "y": 1024,
-      "color": "#5e6b63"
+      "color": "#5e6962"
     }
   ],
   "categories": [
@@ -3529,6 +3541,7 @@
       ],
       "stack": 50,
       "machine": {
+        "endfieldWikiGroup": "__virtual",
         "speed": 1,
         "type": "electric",
         "usage": 10,
@@ -3551,6 +3564,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 20,
+        "endfieldWikiGroup": "wiki_group_building_basic",
         "size": [
           3,
           3
@@ -3571,6 +3585,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 20,
+        "endfieldWikiGroup": "wiki_group_building_assemble",
         "size": [
           6,
           4
@@ -3593,7 +3608,8 @@
         "usage": 0,
         "locations": [
           "jinlong"
-        ]
+        ],
+        "endfieldWikiGroup": "__virtual"
       },
       "icon": "formation_magic_heng_1"
     },
@@ -3612,7 +3628,8 @@
         "usage": 0,
         "locations": [
           "jinlong"
-        ]
+        ],
+        "endfieldWikiGroup": "__virtual"
       },
       "icon": "formation_magic_heng_1"
     },
@@ -3631,7 +3648,8 @@
         "usage": 0,
         "locations": [
           "jinlong"
-        ]
+        ],
+        "endfieldWikiGroup": "__virtual"
       },
       "icon": "formation_magic_hui_1"
     },
@@ -3650,7 +3668,8 @@
         "usage": 0,
         "locations": [
           "jinlong"
-        ]
+        ],
+        "endfieldWikiGroup": "__virtual"
       },
       "icon": "formation_magic_hui_1"
     },
@@ -3669,7 +3688,8 @@
         "usage": 0,
         "locations": [
           "jinlong"
-        ]
+        ],
+        "endfieldWikiGroup": "__virtual"
       },
       "icon": "formation_magic_hui_1"
     },
@@ -3688,7 +3708,8 @@
         "usage": 0,
         "locations": [
           "jinlong"
-        ]
+        ],
+        "endfieldWikiGroup": "__virtual"
       },
       "icon": "formation_magic_hui_1"
     },
@@ -3707,7 +3728,8 @@
         "usage": 0,
         "locations": [
           "jinlong"
-        ]
+        ],
+        "endfieldWikiGroup": "__virtual"
       },
       "icon": "formation_magic_ming_1"
     },
@@ -3726,7 +3748,8 @@
         "usage": 0,
         "locations": [
           "jinlong"
-        ]
+        ],
+        "endfieldWikiGroup": "__virtual"
       },
       "icon": "formation_magic_ming_1"
     },
@@ -3745,7 +3768,8 @@
         "usage": 0,
         "locations": [
           "jinlong"
-        ]
+        ],
+        "endfieldWikiGroup": "__virtual"
       },
       "icon": "formation_magic_ming_1"
     },
@@ -3764,7 +3788,8 @@
         "usage": 0,
         "locations": [
           "jinlong"
-        ]
+        ],
+        "endfieldWikiGroup": "__virtual"
       },
       "icon": "formation_magic_ming_1"
     },
@@ -3781,6 +3806,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 5,
+        "endfieldWikiGroup": "wiki_group_building_basic",
         "size": [
           3,
           3
@@ -3800,6 +3826,7 @@
       "machine": {
         "speed": 1,
         "type": "burner",
+        "endfieldWikiGroup": "wiki_group_building_source",
         "size": [
           3,
           3
@@ -3823,6 +3850,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 50,
+        "endfieldWikiGroup": "wiki_group_building_assemble",
         "size": [
           5,
           5
@@ -3846,6 +3874,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 5,
+        "endfieldWikiGroup": "wiki_group_building_basic",
         "size": [
           3,
           3
@@ -3863,6 +3892,7 @@
       ],
       "stack": 1,
       "machine": {
+        "endfieldWikiGroup": "__virtual",
         "speed": 1,
         "type": "electric",
         "usage": 0,
@@ -3885,6 +3915,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 50,
+        "endfieldWikiGroup": "wiki_group_building_basic",
         "size": [
           3,
           3
@@ -3908,6 +3939,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 50,
+        "endfieldWikiGroup": "wiki_group_building_assemble",
         "size": [
           5,
           5
@@ -3928,6 +3960,7 @@
       ],
       "stack": 1,
       "machine": {
+        "endfieldWikiGroup": "__virtual",
         "speed": 1,
         "type": "electric",
         "usage": 0,
@@ -3950,6 +3983,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 50,
+        "endfieldWikiGroup": "wiki_group_building_assemble",
         "size": [
           5,
           5
@@ -3959,6 +3993,28 @@
         ]
       },
       "icon": "magic_balancer_1"
+    },
+    {
+      "id": "magic_spawner_2",
+      "name": "Bipolar Forge of Luminance",
+      "category": "machine",
+      "row": 999,
+      "types": [
+        "item"
+      ],
+      "stack": 50,
+      "machine": {
+        "speed": 1,
+        "endfieldWikiGroup": "wiki_group_building_basic",
+        "size": [
+          5,
+          5
+        ],
+        "locations": [
+          "jinlong"
+        ]
+      },
+      "icon": "magic_spawner_2"
     },
     {
       "id": "miner_2",
@@ -3973,6 +4029,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 5,
+        "endfieldWikiGroup": "wiki_group_building_source",
         "totalRecipe": true
       },
       "icon": "miner_2"
@@ -3990,6 +4047,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 10,
+        "endfieldWikiGroup": "wiki_group_building_source",
         "totalRecipe": true
       },
       "icon": "miner_3"
@@ -4006,6 +4064,7 @@
       "machine": {
         "speed": 1,
         "type": "burner",
+        "endfieldWikiGroup": "wiki_group_building_source",
         "locations": [
           "jinlong"
         ],
@@ -4026,6 +4085,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 50,
+        "endfieldWikiGroup": "wiki_group_building_assemble",
         "size": [
           5,
           5
@@ -4049,6 +4109,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 100,
+        "endfieldWikiGroup": "wiki_group_building_assemble",
         "size": [
           6,
           5
@@ -4072,6 +4133,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 50,
+        "endfieldWikiGroup": "wiki_group_building_assemble",
         "size": [
           5,
           5
@@ -4095,6 +4157,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 50,
+        "endfieldWikiGroup": "wiki_group_building_assemble",
         "size": [
           5,
           5
@@ -4118,6 +4181,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 20,
+        "endfieldWikiGroup": "wiki_group_building_basic",
         "size": [
           5,
           5
@@ -4138,6 +4202,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 0,
+        "endfieldWikiGroup": "wiki_group_building_electric",
         "size": [
           2,
           2
@@ -4158,6 +4223,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 10,
+        "endfieldWikiGroup": "wiki_group_building_source",
         "locations": [
           "jinlong"
         ]
@@ -4177,6 +4243,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 20,
+        "endfieldWikiGroup": "wiki_group_building_source",
         "locations": [
           "jinlong"
         ]
@@ -4196,6 +4263,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 10,
+        "endfieldWikiGroup": "wiki_group_building_basic",
         "size": [
           5,
           5
@@ -4217,6 +4285,7 @@
         "type": "electric",
         "usage": 0,
         "hideRate": true,
+        "endfieldWikiGroup": "__virtual",
         "locations": [
           "jinlong"
         ]
@@ -4237,6 +4306,7 @@
         "type": "electric",
         "usage": 0,
         "hideRate": true,
+        "endfieldWikiGroup": "__virtual",
         "locations": [
           "tundra"
         ]
@@ -4256,6 +4326,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 10,
+        "endfieldWikiGroup": "wiki_group_building_basic",
         "size": [
           3,
           3
@@ -4276,6 +4347,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 50,
+        "endfieldWikiGroup": "wiki_group_building_assemble",
         "size": [
           6,
           4
@@ -4296,12 +4368,35 @@
         "speed": 1,
         "type": "electric",
         "usage": 20,
+        "endfieldWikiGroup": "wiki_group_building_assemble",
         "size": [
           6,
           4
         ]
       },
       "icon": "tools_asm_mc_1"
+    },
+    {
+      "id": "vaporizer_1",
+      "name": "Gas Dispersing Unit",
+      "category": "machine",
+      "row": 999,
+      "types": [
+        "item"
+      ],
+      "stack": 50,
+      "machine": {
+        "speed": 1,
+        "endfieldWikiGroup": "wiki_group_building_assemble",
+        "size": [
+          3,
+          3
+        ],
+        "locations": [
+          "jinlong"
+        ]
+      },
+      "icon": "vaporizer_1"
     },
     {
       "id": "winder_1",
@@ -4316,6 +4411,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 10,
+        "endfieldWikiGroup": "wiki_group_building_assemble",
         "size": [
           6,
           4
@@ -4336,6 +4432,7 @@
         "speed": 1,
         "type": "electric",
         "usage": 50,
+        "endfieldWikiGroup": "wiki_group_building_assemble",
         "size": [
           5,
           5
@@ -6178,6 +6275,7 @@
       "producers": [
         "liquid_purifier_1"
       ],
+      "gasEnv": 1,
       "icon": "LESvbc0cp"
     },
     {
@@ -6232,6 +6330,7 @@
       "producers": [
         "gas_reactor_1"
       ],
+      "gasEnv": 3,
       "icon": "ynGeJZzIH"
     },
     {
@@ -6376,6 +6475,7 @@
       "producers": [
         "xiranite_oven_1"
       ],
+      "gasEnv": 1,
       "icon": "tk28kQJ4M"
     },
     {
@@ -6776,6 +6876,7 @@
       "producers": [
         "liquid_purifier_1"
       ],
+      "gasEnv": 1,
       "icon": "4N6PISlNQ"
     },
     {
@@ -8970,6 +9071,7 @@
       "producers": [
         "gas_reactor_1"
       ],
+      "gasEnv": 1,
       "icon": "InN_zV0Bo"
     },
     {
@@ -9209,6 +9311,80 @@
           "jinlong_coupon-activity_xiranite_enr_lung": 1790107200000
         }
       }
+    },
+    "environment": {
+      "runs": [
+        {
+          "id": "environment_run_vaporizer_1_gas_inert",
+          "machineId": "vaporizer_1",
+          "gasItemId": "gas_inert",
+          "consumptionPerMinute": 6,
+          "gasEnv": 1
+        },
+        {
+          "id": "environment_run_vaporizer_1_gas_water",
+          "machineId": "vaporizer_1",
+          "gasItemId": "gas_water",
+          "consumptionPerMinute": 6,
+          "gasEnv": 2
+        },
+        {
+          "id": "environment_run_vaporizer_1_gas_acid",
+          "machineId": "vaporizer_1",
+          "gasItemId": "gas_acid",
+          "consumptionPerMinute": 6,
+          "gasEnv": 3
+        },
+        {
+          "id": "environment_run_vaporizer_1_gas_xiranite",
+          "machineId": "vaporizer_1",
+          "gasItemId": "gas_xiranite",
+          "consumptionPerMinute": 6,
+          "gasEnv": 4
+        },
+        {
+          "id": "environment_run_magic_spawner_2",
+          "machineId": "magic_spawner_2",
+          "gasItemId": "gas_xiranite",
+          "consumptionPerMinute": 6
+        }
+      ],
+      "formations": {
+        "formation_magic_heng_1": {
+          "projections": 2
+        },
+        "formation_magic_heng_2": {
+          "projections": 4
+        },
+        "formation_magic_ming_1": {
+          "projections": 1
+        },
+        "formation_magic_ming_2": {
+          "projections": 2
+        },
+        "formation_magic_ming_3": {
+          "projections": 3
+        },
+        "formation_magic_ming_4": {
+          "projections": 4
+        },
+        "formation_magic_hui_1": {
+          "projections": 1
+        },
+        "formation_magic_hui_2": {
+          "projections": 2
+        },
+        "formation_magic_hui_3": {
+          "projections": 3
+        },
+        "formation_magic_hui_4": {
+          "projections": 4
+        }
+      },
+      "fieldSize": [
+        5,
+        5
+      ]
     },
     "domains": [
       {

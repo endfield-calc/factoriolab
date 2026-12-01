@@ -4,6 +4,11 @@
     "updateAvailableMessage": "<div>An update is available. Would you like to reload the page to update?</div><a href=\"https://github.com/endfield-calc/factoriolab/releases\" target=\"_blank\" class=\"link\">View release notes</a>",
     "updateRequiredMessage": "<div>An update is available, and the page must be reloaded to proceed.</div><a href=\"https://github.com/endfield-calc/factoriolab/releases\" target=\"_blank\" class=\"link\">View release notes</a>"
   },
+  "flowSettings": {
+    "simplify": "Simplify flow",
+    "simplifyTooltip": "Fold eligible intermediate processes while keeping manufacturing, inputs, outputs, and material flows visible.",
+    "simplifiedNode": "Includes simplified processes:"
+  },
   "landing": {
     "welcome": "Welcome to <b>EndfieldLab</b>! Let's get to work."
   },
@@ -23,6 +28,54 @@
     }
   },
   "endfield": {
+    "feasiblePlan": "This plan meets the constraints. Its minimum cost has not been confirmed.",
+    "bases": {
+      "calculating": "Calculating base production…",
+      "numericalFailure": "The solver could not verify the plan at this precision. Feasibility is undetermined.",
+      "requiredResources": "Required regional extraction rates",
+      "resetResources": "Restore regional extraction preset",
+      "unavailable": "These targets are unavailable in the current catalog or activity stage. Select one to open its base.",
+      "mode": "Calculation mode",
+      "draft": "Draft",
+      "bases": "Base design",
+      "region": "Region",
+      "site": "Industrial base",
+      "deposits": "Warehouse delivery targets",
+      "description": "Each target is the amount this base produces and deposits per unit of time. Other bases in its region can withdraw it. The remainder is the region’s final output.",
+      "add": "Add delivery target",
+      "remove": "Remove",
+      "pause": "Pause calculation",
+      "resume": "Resume calculation",
+      "supply": "Shared extraction",
+      "warehouse": "Regional warehouse",
+      "final": "Final output",
+      "external": "External supply",
+      "received": "Withdrawn from warehouse",
+      "delivered": "Delivered to warehouse",
+      "recipe": "Recipe",
+      "machines": "Machines",
+      "shipments": "Interregional transfers",
+      "failed": "No solution is available under the current constraints. Check delivery targets, resource limits and device settings.",
+      "paused": "Calculation is paused or data is loading.",
+      "empty": "Add a base delivery target or configure a fixed supply to see the flow.",
+      "names": {
+        "map01_lv001": "The Hub",
+        "map01_lv002": "Valley Pass",
+        "map01_lv005": "Originium Science Park",
+        "map01_lv007": "Power Plateau",
+        "map02_lv002": "Wuling City",
+        "map02_lv001": "Jingyu Valley",
+        "map02_lv004": "Marker Stone",
+        "map02_lv007": "Yinglung Pass",
+        "map02_lv011": "Old Dam"
+      }
+    },
+    "environment": {
+      "title": "Environment devices",
+      "note": "Automatic counts estimate a compact layout and use minimum gas feed. Enter the actual device counts for your build.",
+      "machines": "machines",
+      "auto": "Auto"
+    },
     "formation": {
       "position": "affected positions",
       "note": "Array output uses the conversion chance at each affected position. Unconverted items remain and count toward item input limits. Fully overlapping arrays of the same type raise the tier. Fully overlapping L- and T-Arrays form an E-Array. The belt and projection layout determines the number of generators and Xiragen use."

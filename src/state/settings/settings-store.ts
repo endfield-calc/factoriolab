@@ -267,6 +267,14 @@ export class SettingsStore extends Store<SettingsState> {
     this.computeSettings(this.state(), this.defaults(), this.dataset()),
   );
 
+  settingsForRegion(region: string): Settings {
+    return this.computeSettings(
+      { ...this.state(), locationIds: new Set([region]) },
+      this.defaults(),
+      this.dataset(),
+    );
+  }
+
   readonly options = computed((): Options => {
     const data = this.dataset();
     const settings = this.settings();

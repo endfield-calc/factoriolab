@@ -15,7 +15,6 @@ import { combineLatest, debounceTime, switchMap } from 'rxjs';
 
 import { Button } from '~/components/button/button';
 import { FlowSettingsDialog } from '~/components/flow-settings-dialog/flow-settings-dialog';
-import { Steps } from '~/components/steps/steps';
 import { boxEdgeLine } from '~/d3/box-line/box-line-edge';
 import { BoxEdge, BoxNode } from '~/d3/box-line/models';
 import { num } from '~/d3/helpers';
@@ -38,6 +37,7 @@ import {
   sankeyLinkLoop,
 } from '~/d3/sankey/sankey-link-horizontal';
 import { IconData } from '~/data/schema/icon-data';
+import { BaseResults } from '~/endfield/bases/base-results';
 import { Exporter } from '~/exporter/exporter';
 import { FlowBuilder } from '~/flow/flow-builder';
 import { FlowData } from '~/flow/flow-data';
@@ -47,6 +47,7 @@ import { FlowDiagram } from '~/state/preferences/flow-diagram';
 import { FlowSettings } from '~/state/preferences/flow-settings';
 import { PreferencesStore } from '~/state/preferences/preferences-store';
 import { SankeyAlign } from '~/state/preferences/sankey-align';
+import { Translate } from '~/translate/translate';
 import { coalesce } from '~/utils/nullish';
 import { spread } from '~/utils/object';
 
@@ -60,7 +61,7 @@ interface ElkGraph extends ElkNode {
 
 @Component({
   selector: 'lab-flow',
-  imports: [Button, Steps],
+  imports: [Button, BaseResults],
   templateUrl: './flow.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex flex-col gap-1 pb-3 sm:gap-2 lg:pb-6' },
@@ -71,6 +72,7 @@ export class Flow {
   protected readonly exporter = inject(Exporter);
   protected readonly flowBuilder = inject(FlowBuilder);
   private readonly preferencesStore = inject(PreferencesStore);
+  private readonly translate = inject(Translate);
 
   private readonly svgElement =
     viewChild.required<ElementRef<HTMLElement>>('svg');
@@ -108,6 +110,12 @@ export class Flow {
     if (flowSettings.diagram === FlowDiagram.Sankey)
       this.rebuildSankey(flowData, flowSettings);
     else await this.rebuildBoxLine(flowData, flowSettings);
+  }
+
+  private nodeTitle(node: Node): string {
+    return node.simplifiedRecipeNames?.length
+      ? `${node.name}\n${this.translate.get('flowSettings.simplifiedNode')}\n${node.simplifiedRecipeNames.join(', ')}`
+      : node.name;
   }
 
   rebuildSankey(flowData: FlowData, flowSettings: FlowSettings): void {
@@ -223,7 +231,15 @@ export class Flow {
       .attr('width', (d) => coalesce(d.x1, 0) - coalesce(d.x0, 0))
       .attr('fill', (d) => d.color)
       .append('title')
-      .text((d) => d.name);
+      .text((d) => this.nodeTitle(d));
+
+    node
+      .filter((d) => !!d.simplifiedRecipeNames?.length)
+      .append('text')
+      .attr('class', 'pointer-events-none fill-white text-xs font-bold')
+      .attr('x', 2)
+      .attr('y', 11)
+      .text('+');
 
     // Node image (for rect height >= 16px)
     const imageNode = node.filter((d) => this.nodeHeight(d) >= 32);
@@ -464,7 +480,15 @@ export class Flow {
       .attr('width', 36)
       .attr('fill', (d) => d.color)
       .append('title')
-      .text((d) => d.name);
+      .text((d) => this.nodeTitle(d));
+
+    node
+      .filter((d) => !!d.simplifiedRecipeNames?.length)
+      .append('text')
+      .attr('class', 'pointer-events-none fill-white text-xs font-bold')
+      .attr('x', 2)
+      .attr('y', 11)
+      .text('+');
 
     // Node image
     node

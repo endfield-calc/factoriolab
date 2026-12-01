@@ -2,6 +2,7 @@ import { Constraint, ConstraintProperties, Model, Variable } from 'glpk-ts';
 
 import { Rational, rational } from '~/rational/rational';
 
+import type { EnvironmentModelContext } from './environment';
 import type { GlpkResult, GlpkReturnCode } from './glpk-result';
 import type { SimplexState } from './simplex-state';
 
@@ -38,11 +39,14 @@ export interface CalculationModelContext {
   >;
   /** Inputs whose displayed quantity must reflect the solved consumption. */
   readonly actualInputIds?: ReadonlySet<string>;
+  /** Optional auxiliary devices whose operation consumes ordinary materials. */
+  readonly environment?: EnvironmentModelContext;
   readonly compile: (variables: readonly CalculationVariable[]) => ModelRules;
 }
 
 export interface ModelSimplexState extends SimplexState {
   modelContext?: CalculationModelContext;
+  environmentRunIds?: string[];
 }
 
 export type ModelGlpkResult = Omit<GlpkResult, 'returnCode'> & {
@@ -111,6 +115,26 @@ export function finiteNumber(value: Rational, label: string): number {
   if (number === 0 && value.nonzero())
     throw new Error(`Unrepresentable ${label}: numeric underflow`);
   return number;
+}
+
+/** Prefer simple fractions only when they reproduce the solved quantity to floating-point precision. */
+export function modelQuantity(value: number): Rational {
+  const simple = rational(value);
+  if (Math.abs(simple.toNumber() - value) <= Number.EPSILON * Math.abs(value))
+    return simple;
+  return modelDecimal(value);
+}
+
+/** Reconstruct the shortest round-tripping decimal before exact sums or integer ceilings. */
+export function modelDecimal(value: number): Rational {
+  if (value === 0) return rational.zero;
+  const [mantissa, exponent = '0'] = value.toString().split('e');
+  const [whole, fraction = ''] = mantissa.split('.');
+  const digits = BigInt(whole + fraction);
+  const scale = fraction.length - Number(exponent);
+  return scale >= 0
+    ? new Rational(digits, 10n ** BigInt(scale))
+    : new Rational(digits * 10n ** BigInt(-scale));
 }
 
 function floor(value: Rational): bigint {

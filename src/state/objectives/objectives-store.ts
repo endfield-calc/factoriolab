@@ -9,6 +9,7 @@ import { TooltipType } from '~/components/tooltip/tooltip-type';
 import { IconType } from '~/data/icon-type';
 import { baseId } from '~/data/schema/quality';
 import { prepareEndfieldObjectives } from '~/endfield/adapters/calculation-extension';
+import { createEndfieldEnvironment } from '~/endfield/domain/environment';
 import { resourceFromObjectiveId } from '~/endfield/domain/model';
 import { compileEndfieldRules } from '~/endfield/domain/rules';
 import { EndfieldStore } from '~/endfield/state/endfield-store';
@@ -169,6 +170,11 @@ export class ObjectivesStore extends RecordStore<ObjectiveState> {
       };
       modelContext = {
         recipeSettings: context.recipeSettings,
+        environment: createEndfieldEnvironment(
+          data,
+          this.settingsStore.endfieldData()?.environment,
+          state.environmentOverrides,
+        ),
         compile: (variables): ModelRules =>
           compileEndfieldRules(state, variables, {
             availability,

@@ -32,6 +32,8 @@ import { ObjectiveForm } from '~/components/objective-form';
 import { Picker } from '~/components/picker/picker';
 import { Select } from '~/components/select/select';
 import { Tooltip } from '~/components/tooltip/tooltip';
+import { EndfieldStore } from '~/endfield/state/endfield-store';
+import { EndfieldEnvironmentObjectives } from '~/endfield/ui/environment-objectives';
 import { rational } from '~/rational/rational';
 import { ObjectiveSettings } from '~/state/objectives/objective';
 import {
@@ -41,6 +43,7 @@ import {
 import { ObjectiveUnit } from '~/state/objectives/objective-unit';
 import { ObjectivesStore } from '~/state/objectives/objectives-store';
 import { PreferencesStore } from '~/state/preferences/preferences-store';
+import { RecipesStore } from '~/state/recipes/recipes-store';
 import { displayRateOptions } from '~/state/settings/display-rate';
 import { MaximizeType } from '~/state/settings/maximize-type';
 import { SettingsStore } from '~/state/settings/settings-store';
@@ -74,6 +77,7 @@ const host = cva(
     Tooltip,
     Message,
     FormField,
+    EndfieldEnvironmentObjectives,
   ],
   templateUrl: './objectives.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -88,6 +92,8 @@ export class Objectives {
   protected readonly picker = inject(Picker);
   protected readonly preferencesStore = inject(PreferencesStore);
   protected readonly settingsStore = inject(SettingsStore);
+  protected readonly endfieldStore = inject(EndfieldStore);
+  protected readonly recipesStore = inject(RecipesStore);
 
   protected readonly data = this.settingsStore.dataset;
   protected readonly displayRateOptions = displayRateOptions;

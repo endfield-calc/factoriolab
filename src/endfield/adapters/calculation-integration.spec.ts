@@ -775,9 +775,16 @@ describe('Endfield calculation composition with the published aef data', () => {
 
   it('preserves the upstream available recipe set when applying the cost policy', () => {
     settings.apply({ locationIds: new Set(['tundra']) });
-    expect(
-      Object.keys(recipes.adjustedDataset().adjustedRecipe).sort(),
-    ).toEqual([...settings.settings().availableRecipeIds].sort());
+    const environmentIds = new Set(
+      settings.endfieldData()?.environment?.runs.map((run) => run.id) ?? [],
+    );
+    const adjusted = Object.keys(recipes.adjustedDataset().adjustedRecipe);
+    expect(adjusted.filter((id) => !environmentIds.has(id)).sort()).toEqual(
+      [...settings.settings().availableRecipeIds].sort(),
+    );
+    expect(adjusted.filter((id) => environmentIds.has(id)).sort()).toEqual(
+      [...environmentIds].sort(),
+    );
   });
 
   it('isolates source edits and check state from ordinary objectives and settings', () => {

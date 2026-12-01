@@ -4,7 +4,7 @@ export const routes: Routes = [
   {
     path: 'list',
     loadComponent: () =>
-      import('~/components/steps/steps').then((c) => c.Steps),
+      import('~/endfield/bases/base-results').then((c) => c.BaseResults),
   },
   {
     path: 'flow',

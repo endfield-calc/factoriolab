@@ -76,6 +76,7 @@ export class InputNumber extends Control<Rational> {
   readonly rounded = input<Rounded>('all');
   readonly border = input(true);
   readonly buttons = input(false);
+  readonly required = input(false);
   readonly bonus = input<boolean>();
   readonly percent = input<boolean>();
 
@@ -143,8 +144,14 @@ export class InputNumber extends Control<Rational> {
     try {
       const text = this.text();
 
-      if (text === '' && (event.type === 'keydown' || event.type === 'blur'))
+      if (this.required() && text.trim() === '') {
+        this.valueChange.next({ type, value: undefined });
+        if (type !== 'input') this.text.set(this.value()?.toString() ?? '0');
+        return;
+      }
+      if (text === '' && (type === 'keydown' || type === 'blur')) {
         this.valueReset.emit();
+      }
 
       const value = rational(text);
       const min = this.minimum();

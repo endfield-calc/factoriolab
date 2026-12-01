@@ -199,7 +199,8 @@
                 [disabled]="
                   !step.itemId &&
                   !!step.recipeId &&
-                  isEndfieldTransferRecipe(step.recipeId)
+                  (isEndfieldTransferRecipe(step.recipeId) ||
+                    isEnvironmentRecipe(step.recipeId))
                 "
                 (ngModelChange)="changeStepChecked(step, $event)"
               ></lab-checkbox>
@@ -485,12 +486,21 @@
           <td>
             @if (step.recipeId && step.recipe && step.recipeSettings) {
               <div class="gap-1 flex items-center">
-                <lab-recipes-select [step]="step"></lab-recipes-select>
+                @if (!isEnvironmentRecipe(step.recipeId)) {
+                  <lab-recipes-select [step]="step"></lab-recipes-select>
+                }
                 @if (source) {
                   <span>{{ 'endfield.resources.source' | translate }}</span>
                 }
                 <span>{{ data().recipeRecord[step.recipeId].name }}</span>
-                @if (step.recipe.producers?.length) {
+                @if (isEnvironmentRecipe(step.recipeId)) {
+                  <lab-icon
+                    [value]="machineId"
+                    type="item"
+                    [labTooltip]="machineId"
+                    labTooltipType="machine"
+                  ></lab-icon>
+                } @else if (step.recipe.producers?.length) {
                   <lab-select
                     [iconOnly]="true"
                     [options]="step.recipeSettings.machineOptions ?? []"
@@ -512,7 +522,10 @@
                   <span>{{ data().itemRecord[machineId].name }}</span>
                 }
 
-                @if (data().flags.has('overclock')) {
+                @if (
+                  data().flags.has('overclock') &&
+                  !isEnvironmentRecipe(step.recipeId)
+                ) {
                   <lab-input-number
                     class="w-16"
                     [minimum]="rational.one"

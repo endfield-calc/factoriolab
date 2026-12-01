@@ -19,7 +19,7 @@ const entities = ['categories', 'items', 'recipes', 'locations'];
 const built = await build({
   stdin: {
     contents:
-      'export { emptyModHash, updateHash } from "./src/utils/hash"; export { rational } from "./src/rational/rational";',
+      'export { emptyModHash, updateHash } from "./src/utils/hash"; export { rational } from "./src/rational/rational"; export { parseMachine } from "./src/data/schema/machine"; export { parseRecipe } from "./src/data/schema/recipe";',
     resolveDir: root,
     sourcefile: 'endfield-hash-spec.ts',
     loader: 'ts',
@@ -31,7 +31,7 @@ const built = await build({
   write: false,
   logLevel: 'silent',
 });
-const { emptyModHash, updateHash, rational } = await import(
+const { emptyModHash, updateHash, rational, parseMachine, parseRecipe } = await import(
   `data:text/javascript;base64,${Buffer.from(built.outputFiles[0].contents).toString('base64')}`
 );
 
@@ -82,6 +82,42 @@ test('current dataset has valid entity shapes and unique IDs', () => {
         assertAmount(value, recipe.id);
     }
   }
+});
+
+test('environment requirements and producer classifications survive publication and parsing', () => {
+  const items = new Map(data.items.map((item) => [item.id, item]));
+  const recipes = new Map(data.recipes.map((recipe) => [recipe.id, recipe]));
+  const environment = data.endfield.environment;
+  assert.deepEqual(environment.fieldSize, [5, 5]);
+  const gases = new Map(environment.runs.filter((run) => run.gasEnv != null).map((run) => [run.gasEnv, run]));
+  for (const [id, value] of [
+    ['gas_copper_enr-gas_inert', 1],
+    ['gas_xiranite_enr-gas_inert', 1],
+    ['xiranite_powder-carbon_mtl', 1],
+    ['activity_copper_poly_gas', 1],
+    ['gas_copper_enr2', 3],
+  ]) {
+    const recipe = recipes.get(id);
+    assert.equal(parseRecipe(recipe).gasEnv, value, id);
+    const run = gases.get(value);
+    assert.ok(items.get(run.machineId)?.machine, id);
+    assert.ok(items.has(run.gasItemId), id);
+    assert.equal(run.consumptionPerMinute, 6, id);
+  }
+  assert.equal(recipes.get('xiranite_powder-carbon_enr').gasEnv, undefined);
+  const forge = environment.runs.find((run) => run.machineId === 'magic_spawner_2');
+  assert.equal(forge.gasItemId, 'gas_xiranite');
+  assert.equal(forge.consumptionPerMinute, 6);
+  for (const recipe of data.recipes.filter((recipe) => recipe.flags?.includes('formation'))) {
+    const formation = environment.formations[recipe.producers[0]];
+    assert.ok(formation && formation.projections > 0, recipe.id);
+    assert.equal(parseMachine(items.get(recipe.producers[0]).machine).endfieldWikiGroup, '__virtual');
+  }
+  assert.equal(environment.formations.formation_magic_heng_2.projections, 4);
+  assert.equal(parseMachine(items.get('phase_trans_1').machine).endfieldWikiGroup, 'wiki_group_building_assemble');
+  assert.equal(parseMachine(items.get('grinder_1').machine).endfieldWikiGroup, 'wiki_group_building_basic');
+  for (const id of ['vaporizer_1', 'magic_spawner_2'])
+    assert.equal(items.get(id).machine.type, undefined);
 });
 
 test('calculation, category, location, and icon references resolve', () => {

@@ -28,6 +28,26 @@ const data: ModData = {
 };
 
 describe('Endfield ef codec', () => {
+  it('round trips active and dormant environment overrides, including zero', () => {
+    const state = {
+      ...createEndfieldState(),
+      environmentOverrides: {
+        environment_run_magic_spawner_2: rational.zero,
+        environment_run_vaporizer_1_gas_inert: rational(3, 2),
+      },
+    };
+    const encoded = encodeEndfield(state);
+    expect(decodeEndfield(encoded)).toEqual(state);
+    expect(decodeEndfield('2').environmentOverrides).toEqual({});
+    for (const invalid of [
+      '*******environment_run_magic_spawner_2~-1',
+      '*******environment_run_magic_spawner_2~1/0',
+      '*******environment_run_magic_spawner_2',
+      '*******invalid~1',
+      '*******environment_run_magic_spawner_2~1~environment_run_magic_spawner_2~2',
+    ])
+      expect(() => decodeEndfield(invalid)).toThrowError();
+  });
   it('retains legacy 12-oven payloads and writes the new 16-oven default when needed', () => {
     const defaults = createEndfieldState();
     expect(defaults.machineLimits.limits[ovenId]).toEqual(rational(16));

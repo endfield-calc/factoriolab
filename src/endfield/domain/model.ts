@@ -24,6 +24,8 @@ export interface SourceRecipeSettings {
 
 export interface EndfieldState {
   readonly activityModes: ActivityModes;
+  /** Explicit environment device counts; missing keys use automatic layout. */
+  readonly environmentOverrides: Readonly<Record<string, Rational>>;
   readonly resourceLimits: {
     readonly enabled: boolean;
     /** Physical output rates in items per second. */
@@ -59,6 +61,7 @@ export function resourceLimitId(id: ResourceId): string {
 export function createEndfieldState(): EndfieldState {
   return {
     activityModes: {},
+    environmentOverrides: {},
     resourceLimits: {
       enabled: false,
       rates: {

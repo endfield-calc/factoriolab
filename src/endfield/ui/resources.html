@@ -1,36 +1,55 @@
 <lab-accordion id="endfield-resources" [multi]="true">
   <lab-accordion-item text="endfield.resources.title" [expanded]="true">
     <ng-template>
-      <div class="gap-2 flex flex-wrap">
-        <button
-          type="button"
-          labButton
-          text="endfield.resources.presetTundra"
-          [disabled]="!presetRegion('tundra')"
-          (click)="applyPreset('tundra')"
-        ></button>
-        <button
-          type="button"
-          labButton
-          text="endfield.resources.presetJinlong"
-          [disabled]="!presetRegion('jinlong')"
-          (click)="applyPreset('jinlong')"
-        ></button>
-        <button
-          type="button"
-          labButton
-          text="endfield.resources.clear"
-          (click)="clear()"
-        ></button>
-      </div>
-      <lab-checkbox
-        label="endfield.resources.enableResources"
-        [value]="store.state().resourceLimits.enabled"
-        (valueChange)="setResourceEnabled($event === true)"
-      ></lab-checkbox>
+      @if (plan.mode() === 'bases') {
+        <div class="gap-2 flex flex-wrap items-center">
+          <strong
+            >{{
+              activeRegion()
+                ? localized(activeRegion()!.domainName)
+                : plan.region()
+            }}
+            · {{ 'endfield.bases.requiredResources' | translate }}</strong
+          >
+          <button
+            type="button"
+            labButton
+            text="endfield.bases.resetResources"
+            (click)="plan.resetRegionResources(plan.region())"
+          ></button>
+        </div>
+      } @else {
+        <div class="gap-2 flex flex-wrap">
+          <button
+            type="button"
+            labButton
+            text="endfield.resources.presetTundra"
+            [disabled]="!presetRegion('tundra')"
+            (click)="applyPreset('tundra')"
+          ></button>
+          <button
+            type="button"
+            labButton
+            text="endfield.resources.presetJinlong"
+            [disabled]="!presetRegion('jinlong')"
+            (click)="applyPreset('jinlong')"
+          ></button>
+          <button
+            type="button"
+            labButton
+            text="endfield.resources.clear"
+            (click)="clear()"
+          ></button>
+        </div>
+        <lab-checkbox
+          label="endfield.resources.enableResources"
+          [value]="store.state().resourceLimits.enabled"
+          (valueChange)="setResourceEnabled($event === true)"
+        ></lab-checkbox>
+      }
       <p>{{ 'endfield.resources.resourceNote' | translate }}</p>
       <div class="gap-2 sm:grid-cols-2 lg:grid-cols-3 grid grid-cols-1">
-        @for (id of resources; track id) {
+        @for (id of shownResources(); track plan.mode() + plan.region() + id) {
           <lab-form-field
             [label]="
               resourceName(id) +
@@ -41,7 +60,10 @@
           >
             <lab-input-number
               [buttons]="true"
-              [disabled]="!store.state().resourceLimits.enabled"
+              [disabled]="
+                plan.mode() === 'draft' && !store.state().resourceLimits.enabled
+              "
+              [required]="plan.mode() === 'bases'"
               [value]="ratesPerMinute()[id]"
               (valueChange)="updateRate(id, $event!)"
             ></lab-input-number>

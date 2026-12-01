@@ -1,4 +1,9 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+} from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import {
   faDatabase,
@@ -10,6 +15,9 @@ import manifest from '/public/endfield/product.json';
 import { TabData } from '~/components/tabs/tab-data';
 import { Tabs } from '~/components/tabs/tabs';
 import { Release } from '~/data/release';
+import { BaseCalculation } from '~/endfield/bases/base-calculation';
+import { BaseEditor } from '~/endfield/bases/base-editor';
+import { BasePlanStore } from '~/endfield/bases/base-plan';
 import { EndfieldGuide } from '~/endfield/ui/guide';
 import { EndfieldResources } from '~/endfield/ui/resources';
 import { ObjectivesStore } from '~/state/objectives/objectives-store';
@@ -24,6 +32,7 @@ import { Settings } from './settings/settings';
   selector: 'lab-main',
   imports: [
     RouterOutlet,
+    BaseEditor,
     EndfieldGuide,
     EndfieldResources,
     Header,
@@ -42,7 +51,13 @@ export class Main {
   protected readonly release = inject(Release);
   protected readonly product = manifest;
 
-  protected readonly result = this.objectivesStore.matrixResult;
+  protected readonly plan = inject(BasePlanStore);
+  protected readonly baseCalculation = inject(BaseCalculation);
+  protected readonly result = computed(() =>
+    this.plan.mode() === 'bases'
+      ? this.baseCalculation.result()
+      : this.objectivesStore.matrixResult(),
+  );
   protected readonly tabs: TabData[] = [
     { label: 'app.list', value: 'list', routerLink: 'list', faIcon: faList },
     {

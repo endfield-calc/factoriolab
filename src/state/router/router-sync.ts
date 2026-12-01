@@ -15,6 +15,12 @@ import {
 import { DEFAULT_MOD } from '~/data/datasets';
 import { ModData } from '~/data/schema/mod-data';
 import { ModHash } from '~/data/schema/mod-hash';
+import {
+  BasePlan,
+  BasePlanStore,
+  decodeBasePlan,
+  encodeBasePlan,
+} from '~/endfield/bases/base-plan';
 import { decodeEndfield, encodeEndfield } from '~/endfield/compat/codec';
 import {
   EndfieldState,
@@ -90,6 +96,7 @@ interface State {
   data: Dataset;
   hash: ModHash;
   endfield?: EndfieldState;
+  basePlan?: BasePlan;
 }
 
 export interface PartialState {
@@ -115,6 +122,7 @@ export class RouterSync {
   private readonly tableStore = inject(TableStore);
   private readonly zip = inject(Zip);
   private readonly endfieldStore = inject(EndfieldStore);
+  private readonly basePlanStore = inject(BasePlanStore);
 
   private readonly state = new Subject<State>();
   readonly zipConfig = signal(this.empty);
@@ -225,6 +233,7 @@ export class RouterSync {
         data,
         hash,
         endfield,
+        basePlan: this.basePlanStore.state(),
       });
     });
 
@@ -279,6 +288,13 @@ export class RouterSync {
     this.zipMachines(zState, machines, hash);
     this.zipSettings(zState, settings, Object.keys(objectives), data, hash);
     this.zipTable(zState, table);
+    if (settings.modId === DEFAULT_MOD && state.basePlan) {
+      const plan = encodeBasePlan(state.basePlan);
+      if (plan != null) {
+        zState.config.bare.bp = plan;
+        zState.config.hash.bp = plan;
+      }
+    }
     if (settings.modId === DEFAULT_MOD && endfield != null) {
       const ef = encodeEndfield(endfield);
       if (ef != null) {
@@ -300,7 +316,11 @@ export class RouterSync {
     const workspaceLink =
       resourceFromObjectiveId(step.recipeObjectiveId) != null ||
       (step.recipeId != null &&
-        this.recipesStore.transferRecipeIds().has(step.recipeId));
+        (this.recipesStore.transferRecipeIds().has(step.recipeId) ||
+          (this.settingsStore
+            .endfieldData()
+            ?.environment?.runs.some((run) => run.id === step.recipeId) ??
+            false)));
     if (workspaceLink) {
       objectives = this.objectivesStore.state();
     } else if (step.itemId != null && step.items != null) {
@@ -333,6 +353,8 @@ export class RouterSync {
     if (!workspaceLink) {
       delete stepConfig.bare.och;
       delete stepConfig.hash.och;
+      delete stepConfig.bare.bp;
+      delete stepConfig.hash.bp;
     }
     const zState: ZipState = workspaceLink
       ? this.zipModulesBeacons(
@@ -469,8 +491,11 @@ export class RouterSync {
     );
     state.tableState = this.unzipTable(params);
 
-    if (modId === DEFAULT_MOD)
+    if (modId === DEFAULT_MOD) {
+      const basePlan = decodeBasePlan(params.bp);
       this.endfieldStore.set(decodeEndfield(params.ef, modData));
+      this.basePlanStore.set(basePlan);
+    }
     this.dispatch(state);
   }
 

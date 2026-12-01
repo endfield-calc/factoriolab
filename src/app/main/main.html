@@ -24,11 +24,13 @@
     [(settingsXlHidden)]="settings.xlHidden"
   ></header>
   <main class="flex grow flex-col">
-    <div class="px-1 sm:px-3 lg:px-6">
+    <lab-base-editor>
       <lab-endfield-resources></lab-endfield-resources>
       <lab-endfield-guide></lab-endfield-guide>
-    </div>
-    <lab-objectives></lab-objectives>
+    </lab-base-editor>
+    @if (plan.mode() === 'draft') {
+      <lab-objectives></lab-objectives>
+    }
 
     <div class="px-1 sm:px-3 lg:px-6 lg:pt-3 flex grow flex-col">
       <h2 class="mb-1 text-2xl font-light xl:block hidden">
@@ -66,6 +68,13 @@
                     cost: result().cost?.toLocaleString(),
                   }
           }}
+          @if (result().simplexStatus === 'feasible') {
+            <span role="status" class="block">{{
+              'endfield.feasiblePlan' | translate
+            }}</span>
+          }
+        } @else if (plan.mode() === 'bases' && baseCalculation.calculating()) {
+          {{ 'endfield.bases.calculating' | translate }}
         } @else {
           {{ 'options.simplexResultType.' + result().resultType | translate }}
         }

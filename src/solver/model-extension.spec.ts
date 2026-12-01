@@ -20,6 +20,7 @@ import {
   finiteNumber,
   LinearRule,
   ModelBinding,
+  modelQuantity,
   ModelRow,
   ModelRules,
   ModelSimplexState as SimplexState,
@@ -152,6 +153,14 @@ function budget(
 }
 
 describe('Solver model extension', () => {
+  it('recovers simple fractions without rounding away small material balances', () => {
+    expect(modelQuantity(1 / 3)).toEqual(rational(1, 3));
+    expect(modelQuantity(1e-11)).toEqual(rational(1n, 100000000000n));
+    expect(modelQuantity(0.99999999999)).toEqual(
+      rational(99999999999n, 100000000000n),
+    );
+  });
+
   let solver: Solver;
 
   beforeAll(async () => {

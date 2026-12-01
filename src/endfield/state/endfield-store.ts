@@ -6,6 +6,7 @@ import {
   ResourceId,
   SourceRecipeSettings,
 } from '~/endfield/domain/model';
+import { Rational, rational } from '~/rational/rational';
 import { Store } from '~/state/store';
 
 /** Independent resource state; ordinary objectives and settings remain upstream. */
@@ -19,6 +20,14 @@ export class EndfieldStore extends Store<EndfieldState> {
   readonly electric = computed(() => this.state().electric, {
     equal: (a, b) => a.eq(b),
   });
+
+  setEnvironmentOverride(id: string, value: Rational | undefined): void {
+    if (value?.lt(rational.zero)) throw new Error('Negative environment count');
+    const environmentOverrides = { ...this.state().environmentOverrides };
+    if (value == null) delete environmentOverrides[id];
+    else environmentOverrides[id] = value;
+    this.apply({ environmentOverrides });
+  }
 
   updateResourceRecipeField<K extends keyof SourceRecipeSettings>(
     id: ResourceId,

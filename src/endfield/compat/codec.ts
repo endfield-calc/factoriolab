@@ -85,7 +85,7 @@ function decodeId(value: string, field: string): string {
 }
 
 /**
- * Fields: flags, resource rates, oven limit, electric cost, source settings, activity overrides, transfer source.
+ * Fields: flags, resource rates, oven limit, electric cost, source settings, activity overrides, transfer source, environment overrides.
  * Flags hold the three enabled bits followed by one checked bit per resource.
  * Lists use fixed resource positions; source settings alternate machine/speed.
  * The omitted oven field in an existing payload means the original limit, 12.
@@ -131,6 +131,14 @@ export function encodeEndfield(state: EndfieldState): string | undefined {
     state.transferSource === defaults.transferSource
       ? ''
       : encodeId(state.transferSource),
+    Object.entries(state.environmentOverrides)
+      .sort(([a], [b]) => a.localeCompare(b, 'en'))
+      .flatMap(([id, value]) => {
+        if (!id.startsWith('environment_run_') || value.lt(rational.zero))
+          return invalid('Invalid environment override');
+        return [encodeId(id), value.toFraction(false)];
+      })
+      .join('~'),
   ];
   const hasOtherSettings = fields.some(Boolean);
   const oven = state.machineLimits.limits[ovenId];
@@ -155,7 +163,7 @@ export function decodeEndfield(
   )
     return invalid('Invalid ef encoding');
   const fields = encoded.split('*');
-  if (fields.length > 7 || fields.every((field) => !field))
+  if (fields.length > 8 || fields.every((field) => !field))
     return invalid('Invalid ef fields');
   const [
     flagField,
@@ -165,6 +173,7 @@ export function decodeEndfield(
     sourceField,
     activityField,
     transferField,
+    environmentField,
   ] = fields;
   const modes = new Map<string, number | 'disabled'>();
   if (activityField) {
@@ -239,6 +248,23 @@ export function decodeEndfield(
   wireResources.forEach((id, index) => {
     if (flags & (1 << (index + 3))) checkedDerived.add(id);
   });
+  const environmentOverrides: Record<string, Rational> = {};
+  if (environmentField) {
+    const entries = environmentField.split('~');
+    if (entries.length % 2) invalid('Invalid environment overrides');
+    const allowed = data?.endfield?.environment?.runs.map((run) => run.id);
+    for (let i = 0; i < entries.length; i += 2) {
+      const id = decodeId(entries[i], 'ef.environmentOverrides');
+      if (!id.startsWith('environment_run_') || id in environmentOverrides)
+        invalid('Invalid environment override ID');
+      const value = parseNonnegative(
+        entries[i + 1],
+        `ef.environmentOverrides.${id}`,
+      );
+      if (allowed == null || allowed.includes(id))
+        environmentOverrides[id] = value;
+    }
+  }
   return {
     ...defaults,
     activityModes: Object.fromEntries(modes),
@@ -260,5 +286,6 @@ export function decodeEndfield(
       : defaults.electric,
     resourceRecipeSettings,
     checkedDerived,
+    environmentOverrides,
   };
 }

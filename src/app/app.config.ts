@@ -15,10 +15,10 @@ import {
 } from '@angular/core';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { provideServiceWorker } from '@angular/service-worker';
-import { loadModule } from 'glpk-ts';
 
 import { Dialog } from '~/components/dialog/dialog';
 import { endfieldAdjustmentProvider } from '~/endfield/adapters/calculation-extension';
+import { initializeGlpk } from '~/solver/model-lifecycle';
 import { SIMPLEX_CONFIG } from '~/solver/simplex-config';
 import { Translate } from '~/translate/translate';
 
@@ -49,7 +49,10 @@ export const APP_DIALOG_CONFIG: DialogConfig = {
 };
 
 async function initializeApp(): Promise<unknown> {
-  return Promise.all([inject(Translate).load(), loadModule('glpk.all.wasm')]);
+  return Promise.all([
+    inject(Translate).load(),
+    initializeGlpk('glpk.all.wasm'),
+  ]);
 }
 
 export const appConfig: ApplicationConfig = {

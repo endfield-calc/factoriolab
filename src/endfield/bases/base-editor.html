@@ -1,0 +1,113 @@
+<div
+  class="gap-2 flex flex-wrap items-center"
+  role="group"
+  [attr.aria-label]="'endfield.bases.mode' | translate"
+>
+  @for (mode of modes; track mode) {
+    <button
+      type="button"
+      labButton
+      [text]="'endfield.bases.' + mode"
+      [color]="plan.mode() === mode ? 'brand' : 'gray'"
+      [attr.aria-pressed]="plan.mode() === mode"
+      (click)="plan.apply({ mode })"
+    ></button>
+  }
+</div>
+@if (plan.mode() === 'bases') {
+  <div class="gap-3 flex flex-wrap items-end">
+    <label class="gap-1 text-sm flex flex-col"
+      >{{ 'endfield.bases.region' | translate }}
+      <select
+        #regionSelect
+        class="input"
+        [value]="plan.region()"
+        (change)="selectRegion(regionSelect.value)"
+      >
+        @for (region of regionIds; track region) {
+          <option [value]="region">{{ locationName(region) }}</option>
+        }
+      </select>
+    </label>
+    <div
+      class="gap-1 flex flex-wrap"
+      role="group"
+      [attr.aria-label]="'endfield.bases.site' | translate"
+    >
+      @for (base of regions[plan.region()]; track base) {
+        <button
+          type="button"
+          labButton
+          [text]="'endfield.bases.names.' + base"
+          [color]="plan.selected() === base ? 'brand' : 'gray'"
+          [attr.aria-pressed]="plan.selected() === base"
+          (click)="plan.selectBase(base)"
+        ></button>
+      }
+    </div>
+  </div>
+}
+<ng-content />
+@if (plan.mode() === 'bases') {
+  @for (base of [plan.selected()]; track base) {
+    <h2 class="text-xl font-light">
+      {{ 'endfield.bases.deposits' | translate }} ·
+      {{ 'endfield.bases.names.' + base | translate }}
+    </h2>
+    <p class="text-sm">{{ 'endfield.bases.description' | translate }}</p>
+    @for (target of targets(); track target.id) {
+      @let name = itemName(target.id);
+      <div class="gap-2 flex flex-wrap items-center">
+        <label [for]="'base-target-' + target.id">{{ name }}</label>
+        <lab-input-number
+          [controlId]="'base-target-' + target.id"
+          [buttons]="true"
+          [ngModel]="target.value"
+          (ngModelChange)="rate(base, target.id, $event)"
+        />
+        <span>{{ settings.displayRateInfo().suffix | translate }}</span>
+        <button
+          type="button"
+          labButton
+          [faIcon]="removeIcon"
+          [attr.aria-label]="('endfield.bases.remove' | translate) + ' ' + name"
+          (click)="plan.edit(base, 'targets', target.id)"
+        ></button>
+      </div>
+    }
+    <div class="gap-2 flex">
+      <lab-form-field label="objectives.displayRate">
+        <lab-select
+          [options]="displayRates"
+          [ngModel]="settings.displayRate()"
+          (ngModelChange)="objectives.adjustDisplayRate($event)"
+        />
+      </lab-form-field>
+      <button
+        type="button"
+        labButton
+        [faIcon]="addIcon"
+        text="endfield.bases.add"
+        (click)="add()"
+      ></button>
+      <button
+        type="button"
+        labButton
+        [text]="
+          preferences.paused()
+            ? 'endfield.bases.resume'
+            : 'endfield.bases.pause'
+        "
+        (click)="preferences.apply({ paused: !preferences.paused() })"
+      ></button>
+    </div>
+    <lab-endfield-environment-objectives
+      [runs]="runs()"
+      [overrides]="plan.current().environmentOverrides"
+      [recipes]="recipes()"
+      (overrideChange)="
+        plan.edit(base, 'environmentOverrides', $event.id, $event.value)
+      "
+    />
+  }
+}

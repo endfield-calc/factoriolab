@@ -19,4 +19,6 @@ export interface SimplexResult {
   time?: number;
   /** Total cost of solution */
   cost?: Rational;
+  /** Active automatic or manually specified environment device counts. */
+  environmentRuns?: Record<string, Rational>;
 }

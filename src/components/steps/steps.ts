@@ -134,6 +134,10 @@ export class Steps {
   protected readonly resourceFromObjectiveId = resourceFromObjectiveId;
   protected readonly isEndfieldTransferRecipe = (id: string): boolean =>
     this.recipesStore.transferRecipeIds().has(id);
+  protected readonly isEnvironmentRecipe = (id: string): boolean =>
+    this.settingsStore
+      .endfieldData()
+      ?.environment?.runs.some((run) => run.id === id) ?? false;
   protected readonly settings = this.settingsStore.settings;
   protected readonly totals = this.objectivesStore.totals;
 
@@ -274,7 +278,8 @@ export class Steps {
       this.settingsStore.apply({ checkedObjectiveIds });
     } else if (
       step.recipeId != null &&
-      !this.isEndfieldTransferRecipe(step.recipeId)
+      !this.isEndfieldTransferRecipe(step.recipeId) &&
+      !this.isEnvironmentRecipe(step.recipeId)
     ) {
       const checkedRecipeIds = updateSetIds(
         step.recipeId,

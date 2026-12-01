@@ -16,6 +16,7 @@ import { ItemsStore } from './items/items-store';
 import { ObjectiveSettings } from './objectives/objective';
 import { ObjectiveType } from './objectives/objective-type';
 import { ObjectiveUnit } from './objectives/objective-unit';
+import { RecipeSettings } from './recipes/recipe-settings';
 import { RecipesStore } from './recipes/recipes-store';
 import { SettingsStore } from './settings/settings-store';
 
@@ -74,7 +75,11 @@ export class Normalization {
     return rate.mul(factor);
   }
 
-  normalizeSteps(steps: Step[], objectives: ObjectiveSettings[]): Step[] {
+  normalizeSteps(
+    steps: Step[],
+    objectives: ObjectiveSettings[],
+    recipeSettings = this.recipesStore.settings(),
+  ): Step[] {
     const _steps = this.copy(steps);
 
     for (const step of _steps) this.calculateParentsOutputs(step, _steps);
@@ -82,7 +87,7 @@ export class Normalization {
     const objectiveRecord = toRecord(objectives);
 
     for (const step of _steps) {
-      this.calculateSettings(step, objectiveRecord);
+      this.calculateSettings(step, objectiveRecord, recipeSettings);
       this.calculateLogistics(step);
       this.calculateBeacons(step);
       this.calculateDisplayRate(step);
@@ -130,11 +135,14 @@ export class Normalization {
   private calculateSettings(
     step: Step,
     objectiveRecord: Record<string, ObjectiveSettings>,
+    recipeSettings: Readonly<
+      Record<string, RecipeSettings>
+    > = this.recipesStore.settings(),
   ): void {
     if (step.recipeId) {
       if (step.recipeObjectiveId)
         step.recipeSettings = objectiveRecord[step.recipeObjectiveId];
-      else step.recipeSettings = this.recipesStore.settings()[step.recipeId];
+      else step.recipeSettings = recipeSettings[step.recipeId];
     }
   }
 

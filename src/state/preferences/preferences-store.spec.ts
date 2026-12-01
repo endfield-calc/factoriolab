@@ -21,6 +21,19 @@ describe('PreferencesStore', () => {
   });
 
   describe('constructor', () => {
+    it('defaults older flow settings to the original view and saves the toggle', () => {
+      service.load({ flowSettings: { hideExcluded: true } });
+      expect(service.flowSettings().simplify).toBeFalse();
+      service.apply({
+        flowSettings: { ...service.flowSettings(), simplify: true },
+      });
+      TestBed.tick();
+      const saved = JSON.parse(localStorage.getItem('preferences')!);
+      expect(saved.flowSettings.simplify).toBeTrue();
+      service.load(saved);
+      expect(service.flowSettings().simplify).toBeTrue();
+    });
+
     it('should log if failed to parse stored preferences', () => {
       spyOn(console, 'warn');
       spyOn(localStorage, 'getItem').and.returnValue('abc');

@@ -17,4 +17,6 @@ export interface Node extends BaseData {
   recipeQualityIcon?: IconData;
   recipeObjectiveId?: string;
   sourceLabel?: string;
+  /** Processes folded into this node by the optional simplified view. */
+  simplifiedRecipeNames?: string[];
 }

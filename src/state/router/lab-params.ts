@@ -17,6 +17,8 @@ export interface LabParams {
   z?: string;
   /** `string` Endfield extension */
   ef?: string;
+  /** Regional production plan and active editor. */
+  bp?: string;
   /** `Set` Checked objectives  */
   och?: string;
   /** `number` Maximize type */

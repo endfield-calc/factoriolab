@@ -51,6 +51,17 @@ export interface EndfieldData {
   schemaVersion: 1;
   activities: Record<string, EndfieldActivity>;
   domains: EndfieldDomain[];
+  environment?: {
+    runs: {
+      id: string;
+      machineId: string;
+      gasItemId: string;
+      consumptionPerMinute: number;
+      gasEnv?: number;
+    }[];
+    formations: Record<string, { projections: number }>;
+    fieldSize: [number, number];
+  };
 }
 
 export function scheduledActivityStage(

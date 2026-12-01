@@ -5,7 +5,11 @@ import { Step } from '~/solver/step';
 import { initialColumnsState } from '~/state/preferences/columns-state';
 import { initialFlowSettings } from '~/state/preferences/flow-settings';
 import { LinkValue } from '~/state/preferences/link-value';
-import { initialPreferencesState } from '~/state/preferences/preferences-state';
+import {
+  initialPreferencesState,
+  PreferencesState,
+} from '~/state/preferences/preferences-state';
+import { AdjustedDataset } from '~/state/settings/dataset';
 import { ItemId } from '~/tests/item-id';
 import { Mocks } from '~/tests/mocks/mocks';
 import { mockUncommonQualityJson } from '~/tests/mocks/quality';
@@ -46,7 +50,7 @@ describe('FlowService', () => {
       spyOn<any>(service, 'buildGraph');
       spyOn(service['objectivesStore'], 'steps').and.returnValue(mocks.steps());
       expect(service.flowData()).toBeUndefined();
-      expect(service['buildGraph']).toHaveBeenCalled();
+      expect(service.buildGraph).toHaveBeenCalled();
     });
   });
 
@@ -61,8 +65,288 @@ describe('FlowService', () => {
   });
 
   describe('buildGraph', () => {
+    function sharedIntermediate(): {
+      data: AdjustedDataset;
+      steps: Step[];
+      preferences: PreferencesState;
+    } {
+      const data = mocks.getAdjustedDataset();
+      const icon = {
+        id: 'test',
+        color: '#123456',
+        file: 'test.webp',
+        image: '',
+        position: '',
+        viewBox: '0 0 64 64',
+        x: 0,
+        y: 0,
+      };
+      for (const id of [
+        'raw',
+        'water-input',
+        'mid',
+        'final-a',
+        'final-b',
+        'bonus',
+        'basic-machine',
+        'manufacturing-machine',
+      ]) {
+        data.itemRecord[id] = { id, name: id, row: 0, stack: rational.one };
+        data.iconRecord.item[id] = { ...icon, id };
+      }
+      for (const id of ['basic', 'a', 'b']) {
+        data.recipeRecord[id] = {
+          id,
+          name: id,
+          row: 0,
+          time: rational.one,
+          in: {},
+          out: {},
+          flags: new Set(),
+        };
+        data.iconRecord.recipe[id] = { ...icon, id };
+      }
+      data.machineRecord['basic-machine'] = {
+        endfieldWikiGroup: 'wiki_group_building_basic',
+      };
+      data.machineRecord['manufacturing-machine'] = {
+        endfieldWikiGroup: 'wiki_group_building_assemble',
+      };
+      const steps: Step[] = [
+        {
+          id: 'raw',
+          itemId: 'raw',
+          items: rational(100n),
+          parents: { basic: rational(3n, 4n), a: rational(1n, 4n) },
+        },
+        {
+          id: 'basic',
+          recipeId: 'basic',
+          machines: rational.one,
+          recipeSettings: { machineId: 'basic-machine' },
+          outputs: { mid: rational.one },
+        },
+        {
+          id: 'mid',
+          itemId: 'mid',
+          items: rational(20n),
+          parents: { a: rational(2n, 5n), b: rational(3n, 5n) },
+        },
+        {
+          id: 'a',
+          recipeId: 'a',
+          machines: rational.one,
+          recipeSettings: { machineId: 'manufacturing-machine' },
+          outputs: { 'final-a': rational.one },
+        },
+        {
+          id: 'b',
+          recipeId: 'b',
+          machines: rational.one,
+          recipeSettings: { machineId: 'manufacturing-machine' },
+          outputs: { 'final-b': rational.one },
+        },
+        {
+          id: 'final-a',
+          itemId: 'final-a',
+          items: rational.one,
+          output: rational.one,
+        },
+        {
+          id: 'final-b',
+          itemId: 'final-b',
+          items: rational.one,
+          output: rational.one,
+        },
+      ];
+      const preferences = {
+        ...mocks.preferencesStore.state(),
+        flowSettings: { ...initialFlowSettings, simplify: true },
+      };
+      return { data, steps, preferences };
+    }
+
+    it('folds a shared intermediate with the correct rendered quantities', () => {
+      const { data, steps, preferences } = sharedIntermediate();
+      const graph = service.buildGraph(
+        steps,
+        '/m',
+        mocks.settingsStore.settings(),
+        preferences,
+        data,
+      );
+      expect(graph.nodes.map((node) => node.id)).toContain('i|raw');
+      expect(graph.nodes.map((node) => node.id)).toContain('r|a');
+      expect(graph.nodes.map((node) => node.id)).toContain('r|b');
+      expect(graph.nodes.map((node) => node.id)).toContain('o|final-a');
+      expect(graph.nodes.map((node) => node.id)).toContain('o|final-b');
+      expect(graph.nodes.map((node) => node.id)).not.toContain('r|basic');
+      expect(
+        graph.links.find(
+          (edge) => edge.source === 'i|raw' && edge.target === 'r|a',
+        ),
+      ).toEqual(jasmine.objectContaining({ text: '55/m', value: 55 }));
+      expect(
+        graph.links.find(
+          (edge) => edge.source === 'i|raw' && edge.target === 'r|b',
+        ),
+      ).toEqual(jasmine.objectContaining({ text: '45/m', value: 45 }));
+    });
+
+    it('uses the same exact split for percent labels and link widths', () => {
+      const { data, steps, preferences } = sharedIntermediate();
+      const graph = service.buildGraph(
+        steps,
+        '/m',
+        mocks.settingsStore.settings(),
+        {
+          ...preferences,
+          flowSettings: {
+            ...preferences.flowSettings,
+            linkText: LinkValue.Percent,
+            linkSize: LinkValue.Percent,
+          },
+        },
+        data,
+      );
+      expect(
+        graph.links.find(
+          (edge) => edge.source === 'i|raw' && edge.target === 'r|a',
+        ),
+      ).toEqual(jasmine.objectContaining({ text: '55%', value: 0.55 }));
+      expect(
+        graph.links.find(
+          (edge) => edge.source === 'i|raw' && edge.target === 'r|b',
+        ),
+      ).toEqual(jasmine.objectContaining({ text: '45%', value: 0.45 }));
+    });
+
+    it('folds the final non-manufacturing process while keeping inputs and final rate', () => {
+      const { data, steps, preferences } = sharedIntermediate();
+      steps.find((step) => step.id === 'a')!.recipeSettings = {
+        machineId: 'basic-machine',
+      };
+      steps.unshift({
+        id: 'water-input',
+        itemId: 'water-input',
+        items: rational(10n),
+        parents: { a: rational.one },
+      });
+      const graph = service.buildGraph(
+        steps,
+        '/m',
+        mocks.settingsStore.settings(),
+        preferences,
+        data,
+      );
+      expect(graph.nodes.map((node) => node.id)).not.toContain('r|a');
+      expect(graph.nodes.find((node) => node.id === 'o|final-a')).toEqual(
+        jasmine.objectContaining({
+          text: '1/m',
+          simplifiedRecipeNames: ['basic', 'a'],
+        }),
+      );
+      expect(
+        graph.links.find(
+          (edge) => edge.source === 'i|raw' && edge.target === 'o|final-a',
+        ),
+      ).toEqual(jasmine.objectContaining({ text: '55/m', value: 55 }));
+      expect(
+        graph.links.find(
+          (edge) =>
+            edge.source === 'i|water-input' && edge.target === 'o|final-a',
+        ),
+      ).toEqual(jasmine.objectContaining({ text: '10/m', value: 10 }));
+    });
+
+    it('leaves the original graph unchanged when disabled and protects base boundaries', () => {
+      const { data, steps, preferences } = sharedIntermediate();
+      const disabled = service.buildGraph(
+        steps,
+        '/m',
+        mocks.settingsStore.settings(),
+        {
+          ...preferences,
+          flowSettings: { ...preferences.flowSettings, simplify: false },
+        },
+        data,
+      );
+      expect(disabled.nodes.map((node) => node.id)).toContain('r|basic');
+      const protectedGraph = service.buildGraph(
+        steps,
+        '/m',
+        mocks.settingsStore.settings(),
+        preferences,
+        data,
+        new Set(['mid']),
+      );
+      expect(protectedGraph.nodes.map((node) => node.id)).toContain('r|basic');
+      expect(protectedGraph.nodes.map((node) => node.id)).toContain('i|mid');
+      const protectedExcluded = service.buildGraph(
+        steps,
+        '/m',
+        {
+          ...mocks.settingsStore.settings(),
+          excludedItemIds: new Set(['mid']),
+        },
+        {
+          ...preferences,
+          flowSettings: { ...preferences.flowSettings, hideExcluded: true },
+        },
+        data,
+        new Set(['mid']),
+      );
+      expect(protectedExcluded.nodes.map((node) => node.id)).toContain('i|mid');
+    });
+
+    it('keeps missing and unknown machine classifications', () => {
+      const { data, steps, preferences } = sharedIntermediate();
+      for (const group of [
+        undefined,
+        'future-game-group',
+        'wiki_group_building_assemble',
+      ]) {
+        data.machineRecord['basic-machine'].endfieldWikiGroup = group;
+        const graph = service.buildGraph(
+          steps,
+          '/m',
+          mocks.settingsStore.settings(),
+          preferences,
+          data,
+        );
+        expect(graph.nodes.map((node) => node.id)).toContain('r|basic');
+      }
+    });
+
+    it('checks hidden byproducts before excluding them from the graph', () => {
+      const { data, steps, preferences } = sharedIntermediate();
+      steps.find((step) => step.id === 'basic')!.outputs!['bonus'] =
+        rational.one;
+      steps.push({
+        id: 'bonus',
+        itemId: 'bonus',
+        items: rational.one,
+        surplus: rational.one,
+      });
+      const graph = service.buildGraph(
+        steps,
+        '/m',
+        {
+          ...mocks.settingsStore.settings(),
+          excludedItemIds: new Set(['bonus']),
+        },
+        {
+          ...preferences,
+          flowSettings: { ...preferences.flowSettings, hideExcluded: true },
+        },
+        data,
+      );
+      expect(graph.nodes.map((node) => node.id)).toContain('r|basic');
+      expect(graph.nodes.map((node) => node.id)).not.toContain('i|bonus');
+    });
+
     it('should handle various link and node types', () => {
-      const result = service['buildGraph'](
+      const result = service.buildGraph(
         mocks.lightOilSteps(),
         '/m',
         mocks.settingsStore.settings(),
@@ -75,7 +359,7 @@ describe('FlowService', () => {
     });
 
     it('should handle different link text selection', () => {
-      const result = service['buildGraph'](
+      const result = service.buildGraph(
         mocks.lightOilSteps(),
         '/m',
         mocks.settingsStore.settings(),
@@ -95,7 +379,7 @@ describe('FlowService', () => {
       const steps = [...mocks.lightOilSteps()];
       const broken = spread(steps[1], { parents: { '4': rational.one } });
       steps[1] = broken;
-      const result = service['buildGraph'](
+      const result = service.buildGraph(
         steps,
         '/m',
         mocks.settingsStore.settings(),
@@ -108,7 +392,7 @@ describe('FlowService', () => {
     });
 
     it('should hide excluded items if specified', () => {
-      const result = service['buildGraph'](
+      const result = service.buildGraph(
         mocks.lightOilSteps(),
         '/m',
         {
@@ -134,7 +418,7 @@ describe('FlowService', () => {
       data.iconRecord.recipe[RecipeId.Water].quality = mockUncommonQualityJson;
 
       data.iconRecord.quality[mockUncommonQualityJson.id] = 'test' as any;
-      const result = service['buildGraph'](
+      const result = service.buildGraph(
         mocks.lightOilSteps(),
         '/m',
         mocks.settingsStore.settings(),
@@ -151,7 +435,7 @@ describe('FlowService', () => {
         .lightOilSteps()
         .map((s) => (s.id === '1' ? { ...s, recipeSettings: undefined } : s));
 
-      const result = service['buildGraph'](
+      const result = service.buildGraph(
         steps,
         '/m',
         mocks.settingsStore.settings(),

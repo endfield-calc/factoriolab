@@ -46,6 +46,8 @@ export interface RecipeJson {
   iconText?: string;
   /** Used to override the machine's usage for this recipe */
   usage?: number | string;
+  /** Endfield ambient gas requirement from FactoryMachineCraftTable. */
+  gasEnv?: number;
   disallowedEffects?: ModuleEffect[];
   locations?: string[];
   flags?: RecipeFlag[];
@@ -70,6 +72,7 @@ export interface Recipe {
   /** Used to add extra text to an already defined icon */
   iconText?: string;
   usage?: Rational;
+  gasEnv?: number;
   drain?: Rational;
   consumption?: Rational;
   pollution?: Rational;
@@ -95,6 +98,7 @@ export function parseRecipe(json: RecipeJson): Recipe {
     icon: json.icon,
     iconText: json.iconText,
     usage: rational(json.usage),
+    gasEnv: json.gasEnv,
     disallowedEffects: json.disallowedEffects,
     locations: json.locations,
     flags: new Set(json.flags),

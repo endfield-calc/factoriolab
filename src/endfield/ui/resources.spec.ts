@@ -6,6 +6,7 @@ import { PreferencesStore } from '~/state/preferences/preferences-store';
 import { SettingsStore } from '~/state/settings/settings-store';
 import { TestModule } from '~/tests/test-module';
 
+import { regionResourceRates } from '../bases/base-plan';
 import { EndfieldData, EndfieldName } from '../domain/game-data';
 import { createEndfieldState, ovenId } from '../domain/model';
 import { EndfieldTransferData } from '../domain/transfer';
@@ -196,6 +197,16 @@ function createSettings(): {
 }
 
 describe('EndfieldResources', () => {
+  it('applies shared overrides only to minerals present in the region', () => {
+    const rates = regionResourceRates(regionData.domains[0], {
+      iron_ore: rational.zero,
+      copper_ore: rational(3),
+    });
+    expect(rates.iron_ore).toEqual(rational.zero);
+    expect(rates.copper_ore).toEqual(rational.zero);
+    expect(rates.quartz_sand).toEqual(rational(250, 60));
+  });
+
   it('gives a settlement without level data no share of the region total', () => {
     const outpost = { ...regionData.domains[0].settlements[0], levels: [] };
     expect(
@@ -417,6 +428,7 @@ describe('EndfieldResources', () => {
       ...createEndfieldState(),
       electric: rational(3),
       activityModes: { limited_formula_2: 'disabled' },
+      environmentOverrides: { environment_run_magic_spawner_2: rational.zero },
       resourceRecipeSettings: { iron_ore: { machineId: 'miner' } },
       checkedDerived: new Set(['iron_ore']),
     });
@@ -445,6 +457,9 @@ describe('EndfieldResources', () => {
     expect(store.state().activityModes).toEqual({
       limited_formula_2: 'disabled',
     });
+    expect(store.state().environmentOverrides).toEqual({
+      environment_run_magic_spawner_2: rational.zero,
+    });
     expect(store.state().resourceRecipeSettings).toEqual({});
     expect(store.state().checkedDerived.size).toBe(0);
     expect(settingsStore.settings().locationIds).toEqual(new Set(['jinlong']));
@@ -462,6 +477,7 @@ describe('EndfieldResources', () => {
       ...createEndfieldState(),
       electric: rational(3),
       activityModes: { limited_formula_2: 'disabled' },
+      environmentOverrides: { environment_run_magic_spawner_2: rational.zero },
     });
     expect(settingsStore.settings().locationIds).toEqual(defaults);
     expect(settingsStore.settings().locationIds).not.toBe(defaults);

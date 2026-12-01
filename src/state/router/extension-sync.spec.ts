@@ -66,6 +66,10 @@ describe('RouterSync Endfield links', () => {
       ...createEndfieldState(),
       electric: rational(3),
       checkedDerived: new Set(['originium_ore' as const]),
+      environmentOverrides: {
+        environment_run_magic_spawner_2: rational.zero,
+        environment_run_vaporizer_1_gas_inert: rational(3, 2),
+      },
     };
     const zipped = service.zipState({
       objectives: {},

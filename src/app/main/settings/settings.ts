@@ -48,6 +48,7 @@ import { Picker } from '~/components/picker/picker';
 import { RankSelect } from '~/components/rank-select/rank-select';
 import { Select } from '~/components/select/select';
 import { Tooltip } from '~/components/tooltip/tooltip';
+import { BasePlanStore } from '~/endfield/bases/base-plan';
 import { FilterOptionsPipe } from '~/option/filter-options-pipe';
 import { OptionPipe } from '~/option/option-pipe';
 import { rational } from '~/rational/rational';
@@ -105,6 +106,7 @@ const host = cva(
   host: { '[class]': 'hostClass()' },
 })
 export class Settings {
+  protected readonly plan = inject(BasePlanStore);
   private readonly injector = inject(Injector);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);

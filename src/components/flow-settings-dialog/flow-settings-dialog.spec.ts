@@ -42,6 +42,15 @@ describe('FlowSettingsDialog', () => {
   });
 
   describe('save', () => {
+    it('saves the simplified view choice', () => {
+      const apply = spyOn(component['preferencesStore'], 'apply');
+      component.apply({ simplify: true });
+      component.save();
+      expect(apply).toHaveBeenCalledWith({
+        flowSettings: jasmine.objectContaining({ simplify: true }),
+      });
+    });
+
     it('should apply the editValue and close the dialog', () => {
       spyOn(component['preferencesStore'], 'apply');
       spyOn(component['dialogRef'], 'close');

@@ -1,5 +1,6 @@
 import { computed, inject, Service } from '@angular/core';
 
+import { addEndfieldEnvironmentRecipes } from '~/endfield/domain/environment';
 import { addEndfieldTransferRecipes } from '~/endfield/domain/transfer';
 import { EndfieldStore } from '~/endfield/state/endfield-store';
 import { Rational, rational } from '~/rational/rational';
@@ -45,14 +46,23 @@ export class RecipesStore extends RecordStore<RecipeState> {
       settings,
       data,
     );
-    return data.modId === 'aef'
-      ? addEndfieldTransferRecipes(
-          adjusted,
-          settings,
-          this.endfieldStore.state(),
-          this.settingsStore.transferData(),
-        )
-      : { data: adjusted, recipeIds: new Set<string>() };
+    if (data.modId !== 'aef')
+      return { data: adjusted, recipeIds: new Set<string>() };
+    const transfer = addEndfieldTransferRecipes(
+      adjusted,
+      settings,
+      this.endfieldStore.state(),
+      this.settingsStore.transferData(),
+    );
+    return {
+      ...transfer,
+      data: addEndfieldEnvironmentRecipes(
+        transfer.data,
+        this.settingsStore.endfieldData()?.environment,
+        settings.costs,
+        this.endfieldStore.electric(),
+      ),
+    };
   });
 
   readonly adjustedDataset = computed(() => this.adjusted().data);
@@ -85,13 +95,13 @@ export class RecipesStore extends RecordStore<RecipeState> {
     );
   });
 
-  private computeRecipesSettings(
+  computeRecipesSettings(
     state: Record<string, RecipeState>,
     machines: Record<string, MachineState>,
     settings: Settings,
     data: Dataset,
   ): Record<string, RecipeSettings> {
-    return data.recipeIds
+    const result = data.recipeIds
       .map((i) => data.recipeRecord[i])
       .reduce<Record<string, RecipeSettings>>((rec, recipe) => {
         const s: RecipeSettings = spread(state[recipe.id]);
@@ -106,5 +116,9 @@ export class RecipesStore extends RecordStore<RecipeState> {
         rec[recipe.id] = s;
         return rec;
       }, {});
+    for (const run of this.settingsStore.endfieldData()?.environment?.runs ??
+      [])
+      result[run.id] = { machineId: run.machineId };
+    return result;
   }
 }

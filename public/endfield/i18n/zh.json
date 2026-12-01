@@ -4,6 +4,11 @@
     "updateAvailableMessage": "<div>发现新版本，是否要刷新页面进行更新？</div><a href=\"https://github.com/endfield-calc/factoriolab/releases\" target=\"_blank\" class=\"link\">查看发行说明</a>",
     "updateRequiredMessage": "<div>发现新版本，必须刷新页面才能继续使用。</div><a href=\"https://github.com/endfield-calc/factoriolab/releases\" target=\"_blank\" class=\"link\">查看发行说明</a>"
   },
+  "flowSettings": {
+    "simplify": "自动简化流程图",
+    "simplifyTooltip": "折叠符合条件的中间工序，保留合成制造设备、原料、产出和物料流向。",
+    "simplifiedNode": "包含已简化工序："
+  },
   "landing": {
     "welcome": "欢迎来到 <b>终末地量化计算器</b>！让我们开始吧。"
   },
@@ -23,6 +28,54 @@
     }
   },
   "endfield": {
+    "feasiblePlan": "方案满足约束，求解器尚未确认成本是否最低。",
+    "bases": {
+      "calculating": "正在计算各基地的生产方案…",
+      "numericalFailure": "求解器未能在当前数值精度下验证方案，暂时无法判断这些目标是否可行。",
+      "requiredResources": "地区采集限额（必填）",
+      "resetResources": "恢复本地区采集预设",
+      "unavailable": "当前数据或活动时段下，这些目标不可用。选择目标可前往所属基地。",
+      "mode": "计算模式",
+      "draft": "草稿箱",
+      "bases": "分基地设计",
+      "region": "地区",
+      "site": "工业基地",
+      "deposits": "交仓目标",
+      "description": "目标是本基地每单位时间生产并交仓的数量。同地区的其它基地可以领用，仓库结余是领用后的最终产出。",
+      "add": "添加交仓目标",
+      "remove": "移除",
+      "pause": "暂停计算",
+      "resume": "继续计算",
+      "supply": "共享采集",
+      "warehouse": "地区仓库",
+      "final": "最终产出",
+      "external": "外部原料",
+      "received": "从仓库领用",
+      "delivered": "向仓库交付",
+      "recipe": "配方",
+      "machines": "设备数量",
+      "shipments": "跨区传输",
+      "failed": "当前约束下未得到可用方案，请检查交仓目标、资源额度和设备设置。",
+      "paused": "计算已暂停或正在加载数据。",
+      "empty": "添加基地交仓目标或配置固定采集后即可查看流程。",
+      "names": {
+        "map01_lv001": "枢纽区",
+        "map01_lv002": "谷地通道",
+        "map01_lv005": "源石研究园",
+        "map01_lv007": "供能高地",
+        "map02_lv002": "武陵城",
+        "map02_lv001": "景玉谷",
+        "map02_lv004": "首墩",
+        "map02_lv007": "应龙关",
+        "map02_lv011": "旧水坝"
+      }
+    },
+    "environment": {
+      "title": "环境设备",
+      "note": "自动台数按紧凑布局估算，每台按最低供气量计算。可根据实际摆放填写设备数量。",
+      "machines": "台",
+      "auto": "自动"
+    },
     "formation": {
       "position": "作用位",
       "note": "阵列产量按每个作用位的转化概率计算。未转化的原料会保留，并计入物品输入上限。相同阵列完全重叠可升阶，明阵与晦阵完全重叠可形成衡阵。实际炉数与息壤气用量取决于传送带和投影的布局。"

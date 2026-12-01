@@ -18,9 +18,21 @@
   }
 </div>
 
+@if (flowBuilder.flowData()?.groups; as groups) {
+  <ul class="gap-x-4 gap-y-1 text-sm flex flex-wrap items-center">
+    @for (group of groups; track group) {
+      <li>
+        <b class="me-1 rounded px-1.5 inline-block bg-gray-700 text-gray-50">{{
+          $index + 1
+        }}</b
+        >{{ group }}
+      </li>
+    }
+  </ul>
+}
 <div
   id="lab-flow-svg"
   class="rounded-xs flex border border-gray-700"
   #svg
 ></div>
-<lab-steps [focus]="true" [selectedId]="selectedId()"></lab-steps>
+<lab-base-results [focus]="true" [selectedId]="selectedId()" />

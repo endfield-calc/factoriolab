@@ -29,6 +29,14 @@ import { fnPropsNotNullish } from '~/utils/nullish';
 import { spread } from '~/utils/object';
 import { contains } from '~/utils/record';
 
+import {
+  addEnvironmentLayout,
+  ENVIRONMENT_TOLERANCE,
+  EnvironmentChoice,
+  LAYOUT_BOUNDARY_TOLERANCE,
+  solveEnvironmentCases,
+  validateEnvironmentActivity,
+} from './environment';
 import { GlpkReturnCode } from './glpk-result';
 import { ItemValues } from './item-values';
 import {
@@ -40,11 +48,13 @@ import {
   INTEGER_TOLERANCE,
   ModelBinding,
   ModelGlpkResult,
+  modelQuantity,
   ModelRow,
   ModelRowProperties,
   ModelSimplexState,
   validateModelSolution,
 } from './model-extension';
+import { releaseGlpkModel } from './model-lifecycle';
 import { SIMPLEX_CONFIG } from './simplex-config';
 import { SimplexResult } from './simplex-result';
 import { SimplexSolution } from './simplex-solution';
@@ -101,7 +111,7 @@ export class Solver {
       this.updateSteps(solution, state);
     }
 
-    return {
+    const result: SimplexResult = {
       steps: state.steps,
       resultType: solution.resultType,
       returnCode: solution.returnCode,
@@ -110,6 +120,37 @@ export class Solver {
       time: solution.time,
       cost: solution.cost,
     };
+    const environment = modelContext?.environment;
+    if (state.environmentRunIds?.length && environment) {
+      const active = new Set<string>();
+      if (solution.resultType === 'solved') {
+        const totals = new Map<string, number>();
+        const add = (recipe: Recipe, value: Rational): void => {
+          const id = environment.demand(recipe)?.runId;
+          if (id) totals.set(id, (totals.get(id) ?? 0) + value.toNumber());
+        };
+        for (const [id, value] of Object.entries(solution.recipes))
+          if (!state.environmentRunIds.includes(id))
+            add(state.recipes[id], value);
+        for (const objective of state.recipeObjectives)
+          add(objective.recipe, objective.value);
+        for (const [id, value] of totals)
+          if (value > ENVIRONMENT_TOLERANCE) active.add(id);
+        for (const id of state.environmentRunIds)
+          if (solution.recipes[id]?.nonzero()) active.add(id);
+      } else state.environmentRunIds.forEach((id) => active.add(id));
+      result.environmentRuns = Object.fromEntries(
+        state.environmentRunIds
+          .filter((id) => active.has(id))
+          .map((id) => [
+            id,
+            solution.resultType === 'solved'
+              ? (solution.recipes[id] ?? rational.zero)
+              : (environment.overrides[id] ?? rational.zero),
+          ]),
+      );
+    }
+    return result;
   }
 
   private addItemValue(
@@ -235,6 +276,8 @@ export class Solver {
       }
     }
 
+    this.addEnvironmentRuns(state);
+
     // Simplify all maximize values to a ratio
     this.simplifyMaximizeValues(state);
 
@@ -245,6 +288,41 @@ export class Solver {
     this.parseUnproduceable(state);
 
     return state;
+  }
+
+  /** Follow fuel production recursively: it may itself require another environment. */
+  private addEnvironmentRuns(state: ModelSimplexState): void {
+    const environment = state.modelContext?.environment;
+    if (!environment) return;
+    const runs = new Set<string>();
+    const inspected = new Set<Recipe>();
+    let added = true;
+    while (added) {
+      added = false;
+      for (const recipe of [
+        ...Object.values(state.recipes),
+        ...state.recipeObjectives.map((objective) => objective.recipe),
+      ]) {
+        if (inspected.has(recipe)) continue;
+        inspected.add(recipe);
+        const demand = environment.demand(recipe);
+        if (demand) runs.add(demand.runId);
+      }
+      for (const id of runs) {
+        if (state.recipes[id]) continue;
+        const recipe = environment.runs[id];
+        if (!recipe) throw new Error(`Missing environment recipe: ${id}`);
+        state.recipes[id] = recipe;
+        this.parseRecipeRecursively(recipe, state);
+        // The gas may already have been encountered as an objective; revisit
+        // its supply graph even when itemMatches found no new item.
+        for (const itemId of Object.keys(recipe.in))
+          if (state.itemIds.includes(itemId))
+            this.parseItemRecursively(itemId, state);
+        added = true;
+      }
+    }
+    if (runs.size) state.environmentRunIds = [...runs];
   }
 
   /** Find matching recipes for an item that have not yet been parsed */
@@ -366,6 +444,9 @@ export class Solver {
 
     return {
       resultType: 'solved',
+      ...(glpkResult.status === 'feasible'
+        ? { simplexStatus: 'feasible' as const }
+        : {}),
       surplus,
       recipes,
       unproduceable,
@@ -400,508 +481,728 @@ export class Solver {
     const recipeIds = Object.keys(state.recipes);
 
     const m = new Model({ sense: 'min' });
-    const bindings: ModelBinding[] = [];
-    const rows: ModelRow[] = [];
-    const modelNumber = (value: Rational, label: string): number =>
-      state.modelContext ? finiteNumber(value, label) : value.toNumber();
-    const addRow = (properties: ModelRowProperties): Constraint =>
-      state.modelContext
-        ? addModelRow(m, properties, rows)
-        : m.addConstr(properties);
-    // Variables for recipes
-    const recipeVarRecord: Record<string, Variable> = {};
-    // Variables for recipe output objectives, where lb and ub represent
-    // objective quantity (no surplus allowed on recipe objectives)
-    const recipeObjectiveVarRecord: Record<string, Variable> = {};
-    // Variables for (free) inputs, where ub represents input quantity
-    const inputVarRecord: Record<string, Variable> = {};
-    // Variables for items that cannot be produced by any recipe
-    const unproduceableVarRecord: Record<string, Variable> = {};
-    // Variables for items that have been excluded
-    const excludedVarRecord: Record<string, Variable> = {};
-    // Variables for surplus values
-    const surplusVarRecord: Record<string, Variable> = {};
-    // Variables for maximize item objectives
-    const maximizeItemVarRecord: Record<string, Variable> = {};
-    // Variables for maximize recipe objectives
-    const maximizeRecipeVarRecord: Record<string, Variable> = {};
-    // Track net output of items, for item output constraints
-    const itemConstrRecord: Record<string, Constraint> = {};
-    // Track consumption of items, for item limit constraints
-    const inputLimitConstrRecord: Record<string, Constraint> = {};
-    // Track number of machines for recipe maximization constraints
-    const recipeObjectiveConstrRecord: Record<string, Constraint> = {};
-    // Variable for maximization ratio
-    const config: VariableProperties = {
-      obj: modelNumber(state.costs.maximize, 'maximize objective coefficient'),
-      lb: 0,
-      name: 'maximize',
-    };
-    const maximizeVar = m.addVar(config);
-
-    // Used to track quantities from maximization ratio
-    let maximizeFactor = rational.zero;
-
-    // Add recipe vars to model
-    for (const recipeId of recipeIds) {
+    try {
+      const bindings: ModelBinding[] = [];
+      const rows: ModelRow[] = [];
+      const environmentIntegers = new Set<Variable>();
+      const environmentRunIds = new Set(state.environmentRunIds ?? []);
+      const environment = state.modelContext?.environment;
+      const modelNumber = (value: Rational, label: string): number =>
+        state.modelContext ? finiteNumber(value, label) : value.toNumber();
+      const addRow = (properties: ModelRowProperties): Constraint =>
+        state.modelContext
+          ? addModelRow(m, properties, rows)
+          : m.addConstr(properties);
+      // Variables for recipes
+      const recipeVarRecord: Record<string, Variable> = {};
+      // Variables for recipe output objectives, where lb and ub represent
+      // objective quantity (no surplus allowed on recipe objectives)
+      const recipeObjectiveVarRecord: Record<string, Variable> = {};
+      // Variables for (free) inputs, where ub represents input quantity
+      const inputVarRecord: Record<string, Variable> = {};
+      // Variables for items that cannot be produced by any recipe
+      const unproduceableVarRecord: Record<string, Variable> = {};
+      // Variables for items that have been excluded
+      const excludedVarRecord: Record<string, Variable> = {};
+      // Variables for surplus values
+      const surplusVarRecord: Record<string, Variable> = {};
+      // Variables for maximize item objectives
+      const maximizeItemVarRecord: Record<string, Variable> = {};
+      // Variables for maximize recipe objectives
+      const maximizeRecipeVarRecord: Record<string, Variable> = {};
+      // Track net output of items, for item output constraints
+      const itemConstrRecord: Record<string, Constraint> = {};
+      // Track consumption of items, for item limit constraints
+      const inputLimitConstrRecord: Record<string, Constraint> = {};
+      // Track number of machines for recipe maximization constraints
+      const recipeObjectiveConstrRecord: Record<string, Constraint> = {};
+      // Variable for maximization ratio
       const config: VariableProperties = {
         obj: modelNumber(
-          state.recipes[recipeId].cost ?? rational.zero,
-          `objective coefficient of ${recipeId}`,
+          state.costs.maximize,
+          'maximize objective coefficient',
         ),
         lb: 0,
-        name: recipeId,
+        name: 'maximize',
       };
+      const maximizeVar = m.addVar(config);
 
-      // Add limit, if any
-      if (state.recipeLimits[recipeId]) {
-        config.ub = modelNumber(
-          state.recipeLimits[recipeId],
-          `upper bound of ${recipeId}`,
-        );
+      // Used to track quantities from maximization ratio
+      let maximizeFactor = rational.zero;
+
+      // Add recipe vars to model
+      for (const recipeId of recipeIds) {
+        const config: VariableProperties = {
+          obj: modelNumber(
+            state.recipes[recipeId].cost ?? rational.zero,
+            `objective coefficient of ${recipeId}`,
+          ),
+          lb: 0,
+          name: recipeId,
+        };
+
+        // Add limit, if any
+        if (state.recipeLimits[recipeId]) {
+          config.ub = modelNumber(
+            state.recipeLimits[recipeId],
+            `upper bound of ${recipeId}`,
+          );
+        }
+
+        if (environmentRunIds.has(recipeId)) {
+          if (!environment)
+            throw new Error('Missing environment model context');
+          const override = environment.overrides[recipeId];
+          if (override != null) {
+            if (override.lt(rational.zero))
+              throw new Error(`Negative environment override: ${recipeId}`);
+            config.ub = finiteNumber(
+              override,
+              `environment override ${recipeId}`,
+            );
+          } else config.type = 'integer';
+        }
+
+        recipeVarRecord[recipeId] = m.addVar(config);
+        if (environmentRunIds.has(recipeId) && config.type === 'integer')
+          environmentIntegers.add(recipeVarRecord[recipeId]);
+        if (state.modelContext && !environmentRunIds.has(recipeId)) {
+          bindings.push({
+            description: {
+              ref: { kind: 'recipe', id: recipeId },
+              recipeId,
+              machineId: state.modelContext.recipeSettings[recipeId]?.machineId,
+            },
+            variable: recipeVarRecord[recipeId],
+            upper: state.recipeLimits[recipeId],
+          });
+        }
       }
 
-      recipeVarRecord[recipeId] = m.addVar(config);
-      if (state.modelContext) {
-        bindings.push({
-          description: {
-            ref: { kind: 'recipe', id: recipeId },
-            recipeId,
-            machineId: state.modelContext.recipeSettings[recipeId]?.machineId,
-          },
-          variable: recipeVarRecord[recipeId],
-          upper: state.recipeLimits[recipeId],
-        });
-      }
-    }
+      // Add recipe objective vars to model
+      for (const obj of state.recipeObjectives) {
+        const config: VariableProperties = {
+          lb: 0,
+          name: obj.id,
+        };
 
-    // Add recipe objective vars to model
-    for (const obj of state.recipeObjectives) {
-      const config: VariableProperties = {
-        lb: 0,
-        name: obj.id,
-      };
+        // Set ub/lb if type is output, maximize will be set up later
+        if (obj.type === ObjectiveType.Output) {
+          const bound = modelNumber(obj.value, `bound of objective ${obj.id}`);
+          config.ub = bound;
+          config.lb = bound;
+        }
 
-      // Set ub/lb if type is output, maximize will be set up later
-      if (obj.type === ObjectiveType.Output) {
-        const bound = modelNumber(obj.value, `bound of objective ${obj.id}`);
-        config.ub = bound;
-        config.lb = bound;
-      }
+        recipeObjectiveVarRecord[obj.id] = m.addVar(config);
+        if (state.modelContext) {
+          bindings.push({
+            description: {
+              ref: { kind: 'objective', id: obj.id },
+              recipeId: obj.recipe.id,
+              machineId: (obj as RecipeObjective & RecipeState).machineId,
+            },
+            variable: recipeObjectiveVarRecord[obj.id],
+            ...(obj.type === ObjectiveType.Output ? { fixed: obj.value } : {}),
+          });
+        }
 
-      recipeObjectiveVarRecord[obj.id] = m.addVar(config);
-      if (state.modelContext) {
-        bindings.push({
-          description: {
-            ref: { kind: 'objective', id: obj.id },
-            recipeId: obj.recipe.id,
-            machineId: (obj as RecipeObjective & RecipeState).machineId,
-          },
-          variable: recipeObjectiveVarRecord[obj.id],
-          ...(obj.type === ObjectiveType.Output ? { fixed: obj.value } : {}),
-        });
-      }
-
-      if (obj.type === ObjectiveType.Maximize) {
-        switch (state.maximizeType) {
-          case MaximizeType.Weight: {
-            const varConfig: VariableProperties = {
-              obj: modelNumber(
-                obj.value.mul(state.costs.maximize),
-                `maximize objective coefficient of ${obj.id}`,
-              ),
-              lb: 0,
-              name: obj.id,
-            };
-            maximizeRecipeVarRecord[obj.id] = m.addVar(varConfig);
-            const coeffs: [Variable, number][] = [
-              [recipeObjectiveVarRecord[obj.id], 1],
-              [maximizeRecipeVarRecord[obj.id], -1],
-            ];
-            const constrConfig: ModelRowProperties = {
-              coeffs,
-              lb: 0,
-              name: obj.id,
-            };
-            recipeObjectiveConstrRecord[obj.id] = addRow(constrConfig);
-            break;
-          }
-          case MaximizeType.Ratio: {
-            maximizeFactor = maximizeFactor.add(obj.value);
-            const coeffs: [Variable, number][] = [
-              [recipeObjectiveVarRecord[obj.id], 1],
-              [
-                maximizeVar,
-                modelNumber(
-                  obj.value.inverse(),
-                  `maximize coefficient of objective ${obj.id}`,
+        if (obj.type === ObjectiveType.Maximize) {
+          switch (state.maximizeType) {
+            case MaximizeType.Weight: {
+              const varConfig: VariableProperties = {
+                obj: modelNumber(
+                  obj.value.mul(state.costs.maximize),
+                  `maximize objective coefficient of ${obj.id}`,
                 ),
-              ],
-            ];
-            const config: ModelRowProperties = {
-              coeffs,
-              lb: 0,
-              name: obj.id,
-            };
-            recipeObjectiveConstrRecord[obj.id] = addRow(config);
-            break;
+                lb: 0,
+                name: obj.id,
+              };
+              maximizeRecipeVarRecord[obj.id] = m.addVar(varConfig);
+              const coeffs: [Variable, number][] = [
+                [recipeObjectiveVarRecord[obj.id], 1],
+                [maximizeRecipeVarRecord[obj.id], -1],
+              ];
+              const constrConfig: ModelRowProperties = {
+                coeffs,
+                lb: 0,
+                name: obj.id,
+              };
+              recipeObjectiveConstrRecord[obj.id] = addRow(constrConfig);
+              break;
+            }
+            case MaximizeType.Ratio: {
+              maximizeFactor = maximizeFactor.add(obj.value);
+              const coeffs: [Variable, number][] = [
+                [recipeObjectiveVarRecord[obj.id], 1],
+                [
+                  maximizeVar,
+                  modelNumber(
+                    obj.value.inverse(),
+                    `maximize coefficient of objective ${obj.id}`,
+                  ),
+                ],
+              ];
+              const config: ModelRowProperties = {
+                coeffs,
+                lb: 0,
+                name: obj.id,
+              };
+              recipeObjectiveConstrRecord[obj.id] = addRow(config);
+              break;
+            }
           }
         }
       }
-    }
 
-    // Add unproduceable vars to model
-    for (const itemId of state.unproduceableIds) {
-      const obj = this.itemCost(itemId, 'unproduceable', state);
-      const config: VariableProperties = {
-        obj,
-        lb: 0,
-        name: itemId,
-      };
-      unproduceableVarRecord[itemId] = m.addVar(config);
-    }
+      const environmentSources = [
+        ...recipeIds
+          .filter((id) => !environmentRunIds.has(id))
+          .map((id) => ({
+            recipe: state.recipes[id],
+            variable: recipeVarRecord[id],
+          })),
+        ...state.recipeObjectives.map((objective) => ({
+          recipe: objective.recipe,
+          variable: recipeObjectiveVarRecord[objective.id],
+        })),
+      ];
+      const environmentChoices: EnvironmentChoice[] =
+        state.modelContext?.environment && environmentRunIds.size
+          ? addEnvironmentLayout(
+              m,
+              state.modelContext.environment,
+              environmentSources,
+              recipeVarRecord,
+              rows,
+              environmentIntegers,
+            )
+          : [];
 
-    // Add excluded vars to model
-    for (const itemId of state.excludedIds) {
-      const obj = this.itemCost(itemId, 'excluded', state);
-      const config: VariableProperties = {
-        obj,
-        lb: 0,
-        name: itemId,
-      };
-      excludedVarRecord[itemId] = m.addVar(config);
-    }
-
-    // Add input/output vars to model
-    for (const itemId of itemIds) {
-      const obj = this.itemCost(itemId, 'surplus', state);
-      const config: VariableProperties = {
-        obj,
-        lb: 0,
-        name: itemId,
-      };
-      surplusVarRecord[itemId] = m.addVar(config);
-
-      const values = state.itemValues[itemId];
-      if (values.in) {
-        const inputConfig: VariableProperties = {
+      // Add unproduceable vars to model
+      for (const itemId of state.unproduceableIds) {
+        const obj = this.itemCost(itemId, 'unproduceable', state);
+        const config: VariableProperties = {
+          obj,
           lb: 0,
-          ub: modelNumber(values.in, `input upper bound of ${itemId}`),
           name: itemId,
         };
-        inputVarRecord[itemId] = m.addVar(inputConfig);
+        unproduceableVarRecord[itemId] = m.addVar(config);
       }
-    }
 
-    // Add net output and input item constraints to model
-    const recipeObjectiveOutput: Record<string, Record<string, Rational>> = {};
-    for (const itemId of itemIds) {
-      const values = state.itemValues[itemId];
-      const netCoeffs: [Variable, number][] = [];
-      const inputCoeffs: [Variable, number][] = [];
-      state.data.itemAvailableIoRecipeIds[itemId].forEach((recipeId) => {
-        const recipe = state.recipes[recipeId];
-        if (recipe == null) return;
+      // Add excluded vars to model
+      for (const itemId of state.excludedIds) {
+        const obj = this.itemCost(itemId, 'excluded', state);
+        const config: VariableProperties = {
+          obj,
+          lb: 0,
+          name: itemId,
+        };
+        excludedVarRecord[itemId] = m.addVar(config);
+      }
 
-        const val = recipe.output[itemId];
-        if (val?.nonzero()) {
-          netCoeffs.push([
-            recipeVarRecord[recipeId],
-            modelNumber(val, `output coefficient of ${recipeId} for ${itemId}`),
-          ]);
+      // Add input/output vars to model
+      for (const itemId of itemIds) {
+        const obj = this.itemCost(itemId, 'surplus', state);
+        const config: VariableProperties = {
+          obj,
+          lb: 0,
+          name: itemId,
+        };
+        surplusVarRecord[itemId] = m.addVar(config);
+
+        const values = state.itemValues[itemId];
+        if (values.in) {
+          const inputConfig: VariableProperties = {
+            lb: 0,
+            ub: modelNumber(values.in, `input upper bound of ${itemId}`),
+            name: itemId,
+          };
+          inputVarRecord[itemId] = m.addVar(inputConfig);
         }
+      }
 
-        if ((!state.modelContext || values.lim) && recipe.in[itemId]) {
-          inputCoeffs.push([
-            recipeVarRecord[recipeId],
-            modelNumber(
-              recipe.in[itemId].div(recipe.time),
-              `input coefficient of ${recipeId} for ${itemId}`,
-            ),
-          ]);
-        }
-      });
+      // Add net output and input item constraints to model
+      const recipeObjectiveOutput: Record<
+        string,
+        Record<string, Rational>
+      > = {};
+      for (const itemId of itemIds) {
+        const values = state.itemValues[itemId];
+        const netCoeffs: [Variable, number][] = [];
+        const inputCoeffs: [Variable, number][] = [];
+        new Set([
+          ...state.data.itemAvailableIoRecipeIds[itemId],
+          ...environmentRunIds,
+        ]).forEach((recipeId) => {
+          const recipe = state.recipes[recipeId];
+          if (recipe == null) return;
 
-      for (const obj of state.recipeObjectives) {
-        const recipe = obj.recipe;
-        const val = recipe.output[itemId];
-        if (val?.nonzero()) {
-          if (val.gt(rational.zero) && state.requireMachinesOutput) {
-            recipeObjectiveOutput[itemId] ??= {};
-            recipeObjectiveOutput[itemId][obj.id] = val;
-          } else {
+          const val = recipe.output[itemId];
+          if (val?.nonzero()) {
             netCoeffs.push([
-              recipeObjectiveVarRecord[obj.id],
+              recipeVarRecord[recipeId],
               modelNumber(
                 val,
-                `output coefficient of objective ${obj.id} for ${itemId}`,
+                `output coefficient of ${recipeId} for ${itemId}`,
               ),
             ]);
           }
-        }
 
-        if ((!state.modelContext || values.lim) && recipe.in[itemId]) {
-          inputCoeffs.push([
-            recipeObjectiveVarRecord[obj.id],
-            modelNumber(
-              recipe.in[itemId].div(recipe.time),
-              `input coefficient of objective ${obj.id} for ${itemId}`,
-            ),
-          ]);
-        }
-      }
-
-      // Add unproduceable coeff
-      if (state.unproduceableIds.has(itemId)) {
-        netCoeffs.push([unproduceableVarRecord[itemId], 1]);
-      }
-
-      // Add excluded coeff
-      if (state.excludedIds.has(itemId)) {
-        netCoeffs.push([excludedVarRecord[itemId], 1]);
-      }
-
-      // Add input coeff
-      if (values.in) {
-        netCoeffs.push([inputVarRecord[itemId], 1]);
-      }
-
-      // Add surplus coeff
-      netCoeffs.push([surplusVarRecord[itemId], -1]);
-
-      // Add maximize coeff
-      if (values.max != null) {
-        switch (state.maximizeType) {
-          case MaximizeType.Weight: {
-            const config: VariableProperties = {
-              obj: modelNumber(
-                values.max.mul(state.costs.maximize),
-                `maximize objective coefficient of ${itemId}`,
-              ),
-              lb: 0,
-              name: itemId,
-            };
-            maximizeItemVarRecord[itemId] = m.addVar(config);
-            netCoeffs.push([maximizeItemVarRecord[itemId], -1]);
-            break;
-          }
-          case MaximizeType.Ratio: {
-            maximizeFactor = maximizeFactor.add(values.max);
-            netCoeffs.push([
-              maximizeVar,
+          if ((!state.modelContext || values.lim) && recipe.in[itemId]) {
+            inputCoeffs.push([
+              recipeVarRecord[recipeId],
               modelNumber(
-                values.max.inverse(),
-                `maximize coefficient of ${itemId}`,
+                recipe.in[itemId].div(recipe.time),
+                `input coefficient of ${recipeId} for ${itemId}`,
               ),
             ]);
-            break;
+          }
+        });
+
+        for (const obj of state.recipeObjectives) {
+          const recipe = obj.recipe;
+          const val = recipe.output[itemId];
+          if (val?.nonzero()) {
+            if (val.gt(rational.zero) && state.requireMachinesOutput) {
+              recipeObjectiveOutput[itemId] ??= {};
+              recipeObjectiveOutput[itemId][obj.id] = val;
+            } else {
+              netCoeffs.push([
+                recipeObjectiveVarRecord[obj.id],
+                modelNumber(
+                  val,
+                  `output coefficient of objective ${obj.id} for ${itemId}`,
+                ),
+              ]);
+            }
+          }
+
+          if ((!state.modelContext || values.lim) && recipe.in[itemId]) {
+            inputCoeffs.push([
+              recipeObjectiveVarRecord[obj.id],
+              modelNumber(
+                recipe.in[itemId].div(recipe.time),
+                `input coefficient of objective ${obj.id} for ${itemId}`,
+              ),
+            ]);
           }
         }
-      }
 
-      const outputBound = modelNumber(values.out, `output bound of ${itemId}`);
-      const netConfig: ModelRowProperties = {
-        coeffs: netCoeffs,
-        lb: outputBound,
-        ub: outputBound,
-        name: itemId,
-      };
-      itemConstrRecord[itemId] = addRow(netConfig);
+        // Add unproduceable coeff
+        if (state.unproduceableIds.has(itemId)) {
+          netCoeffs.push([unproduceableVarRecord[itemId], 1]);
+        }
 
-      if (values.lim) {
-        const inputConfig: ModelRowProperties = {
-          coeffs: inputCoeffs,
-          ub: modelNumber(values.lim, `input limit of ${itemId}`),
+        // Add excluded coeff
+        if (state.excludedIds.has(itemId)) {
+          netCoeffs.push([excludedVarRecord[itemId], 1]);
+        }
+
+        // Add input coeff
+        if (values.in) {
+          netCoeffs.push([inputVarRecord[itemId], 1]);
+        }
+
+        // Add surplus coeff
+        netCoeffs.push([surplusVarRecord[itemId], -1]);
+
+        // Add maximize coeff
+        if (values.max != null) {
+          switch (state.maximizeType) {
+            case MaximizeType.Weight: {
+              const config: VariableProperties = {
+                obj: modelNumber(
+                  values.max.mul(state.costs.maximize),
+                  `maximize objective coefficient of ${itemId}`,
+                ),
+                lb: 0,
+                name: itemId,
+              };
+              maximizeItemVarRecord[itemId] = m.addVar(config);
+              netCoeffs.push([maximizeItemVarRecord[itemId], -1]);
+              break;
+            }
+            case MaximizeType.Ratio: {
+              maximizeFactor = maximizeFactor.add(values.max);
+              netCoeffs.push([
+                maximizeVar,
+                modelNumber(
+                  values.max.inverse(),
+                  `maximize coefficient of ${itemId}`,
+                ),
+              ]);
+              break;
+            }
+          }
+        }
+
+        const outputBound = modelNumber(
+          values.out,
+          `output bound of ${itemId}`,
+        );
+        const netConfig: ModelRowProperties = {
+          coeffs: netCoeffs,
+          lb: outputBound,
+          ub: outputBound,
           name: itemId,
         };
-        inputLimitConstrRecord[itemId] = addRow(inputConfig);
-      }
-    }
+        itemConstrRecord[itemId] = addRow(netConfig);
 
-    /**
-     * Scale maximize cost based on summed values from max objectives. This
-     * helps prevent increases in values of maximize objectives from overtaking
-     * the maximize cost and resulting in no production as the optimal solution.
-     */
-    const numericMaximizeFactor = modelNumber(
-      maximizeFactor,
-      'maximize factor',
-    );
-    const maximizeCost = maximizeVar.obj * numericMaximizeFactor;
-    if (state.modelContext && !Number.isFinite(maximizeCost))
-      throw new Error('Non-finite maximize objective coefficient');
-    if (
-      state.modelContext &&
-      maximizeCost === 0 &&
-      maximizeVar.obj !== 0 &&
-      numericMaximizeFactor !== 0
-    )
-      throw new Error(
-        'Unrepresentable maximize objective coefficient: numeric underflow',
-      );
-    maximizeVar.obj = maximizeCost;
-
-    const extension = state.modelContext
-      ? bindModelRules(m, state.modelContext, bindings, rows)
-      : {
-          integerVariables: new Set<Variable>(),
-          integerRows: [],
-          infeasible: false,
-        };
-    if (extension.infeasible) {
-      return {
-        status: 'no_feasible',
-        time: 0,
-        surplus: {},
-        unproduceable: {},
-        excluded: {},
-        recipes: {},
-        cost: rational.zero,
-        error: true,
-      };
-    }
-
-    // An optimal LP basis prepares either the final LP or the integer solve.
-    const start = Date.now();
-    let [returnCode, status] = this.glpkSimplex(m, state.glpkAlgorithm);
-    const mip = extension.integerVariables.size > 0;
-    if (returnCode === 'ok' && status === 'optimal' && mip) {
-      returnCode = m.intopt({ msgLevel: 'off', tolInt: INTEGER_TOLERANCE });
-      status = m.statusMIP;
-    }
-    const time = Date.now() - start;
-    const surplus: Record<string, Rational> = {};
-    const unproduceable: Record<string, Rational> = {};
-    const excluded: Record<string, Rational> = {};
-    const recipes: Record<string, Rational> = {};
-    const lpCost = mip ? rational.zero : rational(m.value);
-    if (returnCode !== 'ok' || status !== 'optimal') {
-      let ray: Constraint | Variable | undefined;
-      if (!mip) {
-        try {
-          ray = m.ray;
-        } catch {
-          // Ignore error
+        if (values.lim) {
+          const inputConfig: ModelRowProperties = {
+            coeffs: inputCoeffs,
+            ub: modelNumber(values.lim, `input limit of ${itemId}`),
+            name: itemId,
+          };
+          inputLimitConstrRecord[itemId] = addRow(inputConfig);
         }
       }
 
-      let unboundedRecipeId: string | undefined;
-      if (ray && contains(recipeVarRecord, ray)) {
-        unboundedRecipeId = ray.name;
+      /**
+       * Scale maximize cost based on summed values from max objectives. This
+       * helps prevent increases in values of maximize objectives from overtaking
+       * the maximize cost and resulting in no production as the optimal solution.
+       */
+      const numericMaximizeFactor = modelNumber(
+        maximizeFactor,
+        'maximize factor',
+      );
+      const maximizeCost = maximizeVar.obj * numericMaximizeFactor;
+      if (state.modelContext && !Number.isFinite(maximizeCost))
+        throw new Error('Non-finite maximize objective coefficient');
+      if (
+        state.modelContext &&
+        maximizeCost === 0 &&
+        maximizeVar.obj !== 0 &&
+        numericMaximizeFactor !== 0
+      )
+        throw new Error(
+          'Unrepresentable maximize objective coefficient: numeric underflow',
+        );
+      maximizeVar.obj = maximizeCost;
+
+      const extension = state.modelContext
+        ? bindModelRules(m, state.modelContext, bindings, rows)
+        : {
+            integerVariables: new Set<Variable>(),
+            integerRows: [],
+            infeasible: false,
+          };
+      if (extension.infeasible) {
+        return {
+          status: 'no_feasible',
+          time: 0,
+          surplus: {},
+          unproduceable: {},
+          excluded: {},
+          recipes: {},
+          cost: rational.zero,
+          error: true,
+        };
       }
+
+      const integers = new Set([
+        ...extension.integerVariables,
+        ...environmentIntegers,
+      ]);
+      const mip = integers.size > 0;
+      let optimalityUncertain = false;
+      const isLayoutBoundary = (name: string): boolean =>
+        name.startsWith('environment-field-count-') ||
+        name.startsWith('environment-installed-count-');
+      const closedRows = rows.map((row) =>
+        isLayoutBoundary(row.name) && row.upper != null
+          ? { ...row, upper: row.upper + LAYOUT_BOUNDARY_TOLERANCE }
+          : row,
+      );
+      const environmentRuns = Object.fromEntries(
+        [...environmentRunIds].map((id) => [id, recipeVarRecord[id]]),
+      );
+      const start = Date.now();
+      const solveModel = (): [GlpkReturnCode, Status] => {
+        let [code, current] = this.glpkSimplex(
+          m,
+          state.glpkAlgorithm,
+          environmentRunIds.size > 0,
+        );
+        if (code === 'ok' && current === 'optimal' && mip) {
+          code = m.intopt({
+            msgLevel: 'off',
+            tolInt: environmentIntegers.size ? 1e-9 : INTEGER_TOLERANCE,
+          });
+          current = m.statusMIP;
+        }
+        return [code, current];
+      };
+      const capture = ():
+        | ReturnType<typeof validateModelSolution>
+        | undefined => {
+        try {
+          let result = validateModelSolution(
+            m,
+            closedRows,
+            integers,
+            extension.integerRows,
+            mip,
+          );
+          const initialCost = result.cost;
+          if (mip && environmentRunIds.size) {
+            const bounds = [...integers].map((variable) => ({
+              variable,
+              lower: variable.lb,
+              upper: variable.ub,
+            }));
+            const boundaries = m.constrs
+              .filter((row) => isLayoutBoundary(row.name) && row.ub != null)
+              .map((row) => ({ row, upper: row.ub }));
+            try {
+              for (const { variable } of bounds) {
+                const value = checkedModelValue(result.values, variable);
+                variable.bounds = [value, value];
+              }
+              for (const { row, upper } of boundaries)
+                if (upper != null) row.ub = upper + LAYOUT_BOUNDARY_TOLERANCE;
+              const [code, status] = this.glpkSimplex(
+                m,
+                state.glpkAlgorithm,
+                true,
+              );
+              if (code !== 'ok' || status !== 'optimal') return undefined;
+              result = validateModelSolution(
+                m,
+                closedRows,
+                integers,
+                extension.integerRows,
+                false,
+              );
+              if (boundaries.length > 0) optimalityUncertain = true;
+              if (
+                Math.abs(result.cost - initialCost) >
+                1e-7 * (1 + Math.abs(initialCost))
+              )
+                optimalityUncertain = true;
+            } finally {
+              for (const { row, upper } of boundaries) row.ub = upper;
+              for (const { variable, lower, upper } of bounds)
+                variable.bounds = [lower, upper];
+            }
+          }
+          if (
+            environment &&
+            !validateEnvironmentActivity(
+              environment,
+              environmentSources,
+              environmentRuns,
+              (variable) => checkedModelValue(result.values, variable),
+            )
+          )
+            return undefined;
+          return result;
+        } catch {
+          return undefined;
+        }
+      };
+      let returnCode: GlpkReturnCode;
+      let status: Status;
+      let selected: ReturnType<typeof validateModelSolution> | undefined;
+      if (!environmentChoices.length) {
+        [returnCode, status] = solveModel();
+        if (
+          returnCode === 'ok' &&
+          status === 'optimal' &&
+          environmentRunIds.size
+        ) {
+          selected = capture();
+          if (!selected) {
+            returnCode = 'failure';
+            status = 'undefined';
+          }
+        }
+      } else {
+        const picked = solveEnvironmentCases(
+          m,
+          environmentChoices,
+          mip,
+          solveModel,
+          capture,
+          () => {
+            // An unbounded LP need not contain an integer-feasible point.
+            const coefficients = m.vars.map((variable) => variable.obj);
+            try {
+              m.vars.forEach((variable) => (variable.obj = 0));
+              return solveModel();
+            } finally {
+              m.vars.forEach(
+                (variable, index) => (variable.obj = coefficients[index]),
+              );
+            }
+          },
+        );
+        returnCode = picked.returnCode;
+        status = picked.status;
+        selected = picked.selected;
+        if (picked.numericalUnresolved && selected) optimalityUncertain = true;
+        if (picked.numericalUnresolved && !selected) {
+          returnCode = 'failure';
+          status = 'undefined';
+        }
+      }
+      const time = Date.now() - start;
+      const surplus: Record<string, Rational> = {};
+      const unproduceable: Record<string, Rational> = {};
+      const excluded: Record<string, Rational> = {};
+      const recipes: Record<string, Rational> = {};
+      const lpCost = selected
+        ? rational(selected.cost)
+        : mip
+          ? rational.zero
+          : rational(m.value);
+      if (returnCode !== 'ok' || status !== 'optimal') {
+        let ray: Constraint | Variable | undefined;
+        if (!mip) {
+          try {
+            ray = m.ray;
+          } catch {
+            // Ignore error
+          }
+        }
+
+        let unboundedRecipeId: string | undefined;
+        if (ray && contains(recipeVarRecord, ray)) {
+          unboundedRecipeId = ray.name;
+        }
+
+        return {
+          returnCode,
+          status,
+          unboundedRecipeId,
+          time,
+          surplus,
+          unproduceable,
+          excluded,
+          recipes,
+          cost: lpCost,
+          error: true,
+        };
+      }
+
+      const checked =
+        selected ??
+        (state.modelContext
+          ? validateModelSolution(m, rows, integers, extension.integerRows, mip)
+          : undefined);
+      const cost = mip && checked ? rational(checked.cost) : lpCost;
+      const valueOf = (variable: Variable): number => {
+        if (!checked) return variable.value;
+        return checkedModelValue(checked.values, variable);
+      };
+      const quantity = (value: number): Rational =>
+        environmentRunIds.size ? modelQuantity(value) : rational(value);
+
+      // Parse solution
+      for (const itemId of itemIds) {
+        const values = state.itemValues[itemId];
+        const val = quantity(valueOf(surplusVarRecord[itemId]));
+        if (val.nonzero()) surplus[itemId] = val;
+        if (values.in && state.modelContext?.actualInputIds?.has(itemId))
+          values.in = quantity(valueOf(inputVarRecord[itemId]));
+
+        if (recipeObjectiveOutput[itemId]) {
+          for (const objId of Object.keys(recipeObjectiveOutput[itemId])) {
+            const outRat = recipeObjectiveOutput[itemId][objId];
+            const recipeVal = valueOf(recipeObjectiveVarRecord[objId]);
+            const recipeValRat = quantity(recipeVal);
+            const val = recipeValRat.mul(outRat);
+            values.out = values.out.add(val);
+          }
+        }
+
+        if (values.max != null) {
+          switch (state.maximizeType) {
+            case MaximizeType.Ratio: {
+              const maxVal = valueOf(maximizeVar);
+              const maxRat = quantity(maxVal);
+              const val = maxRat.mul(values.max);
+              // Add maximize output to items output
+              values.out = values.out.add(val);
+              break;
+            }
+            case MaximizeType.Weight: {
+              const maxVal = valueOf(maximizeItemVarRecord[itemId]);
+              const val = quantity(maxVal);
+              // Add maximize output to items output
+              values.out = values.out.add(val);
+              break;
+            }
+          }
+        }
+      }
+
+      for (const recipeId of recipeIds) {
+        const val = quantity(valueOf(recipeVarRecord[recipeId]));
+        if (val.nonzero()) recipes[recipeId] = val;
+      }
+
+      for (const itemId of state.unproduceableIds) {
+        const val = quantity(valueOf(unproduceableVarRecord[itemId]));
+        if (val.nonzero()) unproduceable[itemId] = val;
+      }
+
+      for (const itemId of state.excludedIds) {
+        const val = quantity(valueOf(excludedVarRecord[itemId]));
+        if (val.nonzero()) excluded[itemId] = val;
+      }
+
+      // Update recipe objective counts to account for maximizations
+      state.recipeObjectives = state.recipeObjectives.map((o) =>
+        spread(o, {
+          value:
+            environmentRunIds.size && o.type === ObjectiveType.Output
+              ? o.value
+              : quantity(valueOf(recipeObjectiveVarRecord[o.id])),
+        }),
+      );
 
       return {
         returnCode,
-        status,
-        unboundedRecipeId,
+        status: optimalityUncertain ? 'feasible' : status,
         time,
         surplus,
         unproduceable,
         excluded,
         recipes,
-        cost: lpCost,
-        error: true,
+        cost,
+        error: false,
       };
+    } finally {
+      if (state.modelContext?.environment) releaseGlpkModel(m);
     }
-
-    const checked = state.modelContext
-      ? validateModelSolution(
-          m,
-          rows,
-          extension.integerVariables,
-          extension.integerRows,
-          mip,
-        )
-      : undefined;
-    const cost = mip && checked ? rational(checked.cost) : lpCost;
-    const valueOf = (variable: Variable): number => {
-      if (!checked) return variable.value;
-      return checkedModelValue(checked.values, variable);
-    };
-
-    // Parse solution
-    for (const itemId of itemIds) {
-      const values = state.itemValues[itemId];
-      const val = rational(valueOf(surplusVarRecord[itemId]));
-      if (val.nonzero()) surplus[itemId] = val;
-      if (values.in && state.modelContext?.actualInputIds?.has(itemId))
-        values.in = rational(valueOf(inputVarRecord[itemId]));
-
-      if (recipeObjectiveOutput[itemId]) {
-        for (const objId of Object.keys(recipeObjectiveOutput[itemId])) {
-          const outRat = recipeObjectiveOutput[itemId][objId];
-          const recipeVal = valueOf(recipeObjectiveVarRecord[objId]);
-          const recipeValRat = rational(recipeVal);
-          const val = recipeValRat.mul(outRat);
-          values.out = values.out.add(val);
-        }
-      }
-
-      if (values.max != null) {
-        switch (state.maximizeType) {
-          case MaximizeType.Ratio: {
-            const maxVal = valueOf(maximizeVar);
-            const maxRat = rational(maxVal);
-            const val = maxRat.mul(values.max);
-            // Add maximize output to items output
-            values.out = values.out.add(val);
-            break;
-          }
-          case MaximizeType.Weight: {
-            const maxVal = valueOf(maximizeItemVarRecord[itemId]);
-            const val = rational(maxVal);
-            // Add maximize output to items output
-            values.out = values.out.add(val);
-            break;
-          }
-        }
-      }
-    }
-
-    for (const recipeId of recipeIds) {
-      const val = rational(valueOf(recipeVarRecord[recipeId]));
-      if (val.nonzero()) recipes[recipeId] = val;
-    }
-
-    for (const itemId of state.unproduceableIds) {
-      const val = rational(valueOf(unproduceableVarRecord[itemId]));
-      if (val.nonzero()) unproduceable[itemId] = val;
-    }
-
-    for (const itemId of state.excludedIds) {
-      const val = rational(valueOf(excludedVarRecord[itemId]));
-      if (val.nonzero()) excluded[itemId] = val;
-    }
-
-    // Update recipe objective counts to account for maximizations
-    state.recipeObjectives = state.recipeObjectives.map((o) =>
-      spread(o, { value: rational(valueOf(recipeObjectiveVarRecord[o.id])) }),
-    );
-
-    return {
-      returnCode,
-      status,
-      time,
-      surplus,
-      unproduceable,
-      excluded,
-      recipes,
-      cost,
-      error: false,
-    };
   }
 
   /** Simplex method wrapper mainly for test mocking */
   private glpkSimplex(
     model: Model,
     glpkAlgorithm: GlpkAlgorithm,
+    environmentConstraints = false,
   ): [GlpkReturnCode, Status] {
-    const returnCode = model[glpkAlgorithm](this.simplexConfig);
+    const options = environmentConstraints
+      ? {
+          ...this.simplexConfig,
+          tolPrimal: Math.min(this.simplexConfig.tolPrimal ?? 1e-7, 1e-9),
+        }
+      : this.simplexConfig;
+    const returnCode = model[glpkAlgorithm](options);
     return [returnCode, model.status];
   }
   //#endregion
 
   //#region Solution
+  /** Convert an already solved model into the standard production steps. */
+  buildSteps(solution: SimplexSolution, state: SimplexState): Step[] {
+    this.updateSteps(solution, state);
+    return state.steps;
+  }
+
   /** Update steps with matrix solution */
   private updateSteps(solution: SimplexSolution, state: SimplexState): void {
     for (const itemId of Object.keys(state.itemValues)) {
@@ -966,7 +1267,11 @@ export class Solver {
 
     if (output.nonzero()) {
       // Simplify amounts via float parsing
-      output = output.simplify();
+      if (
+        !(state as ModelSimplexState).environmentRunIds?.length ||
+        output.abs().gte(rational(1n, 1000000n))
+      )
+        output = output.simplify();
       const step: Step = {
         id: steps.length.toString(),
         itemId,

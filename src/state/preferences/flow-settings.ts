@@ -9,6 +9,7 @@ export interface FlowSettings {
   linkText: LinkValue;
   sankeyAlign: SankeyAlign;
   hideExcluded: boolean;
+  simplify: boolean;
   elkAlgorithm: ElkAlgorithm;
 }
 
@@ -18,5 +19,6 @@ export const initialFlowSettings: FlowSettings = {
   linkText: LinkValue.Items,
   sankeyAlign: SankeyAlign.Justify,
   hideExcluded: false,
+  simplify: false,
   elkAlgorithm: 'layered',
 };

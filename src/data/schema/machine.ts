@@ -43,6 +43,8 @@ export interface MachineJson {
   /** If true, tally totals by recipe instead of machine */
   totalRecipe?: boolean;
   locations?: string[];
+  /** Endfield encyclopedia group; __virtual denotes a calculator-only producer. */
+  endfieldWikiGroup?: string;
   /** Percent of ingredients used (Space Age: Biolab) */
   ingredientUsage?: number;
   qualityRecord?: Record<string, Partial<MachineJson>>;
@@ -73,6 +75,7 @@ export interface Machine {
   /** If true, tally totals by recipe instead of machine */
   totalRecipe?: boolean;
   locations?: string[];
+  endfieldWikiGroup?: string;
   /** Percent of ingredients used (Space Age: Biolab) */
   ingredientUsage?: Rational;
 }
@@ -107,6 +110,7 @@ export function parseMachine(
     hideRate: json.hideRate,
     totalRecipe: json.totalRecipe,
     locations: json.locations,
+    endfieldWikiGroup: json.endfieldWikiGroup,
     ingredientUsage: rational(json.ingredientUsage),
   };
 }

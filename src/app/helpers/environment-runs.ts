@@ -12,7 +12,7 @@ export const environmentSplitFurnace = 'environment_run_magic_spawner_2';
 const gasEnvironments: Record<string, string> = {
   'gas_copper_enr-gas_inert': inert,
   'gas_xiranite_enr-gas_inert': inert,
-  'xiranite_powder-carbon_enr': inert,
+  'xiranite_powder-carbon_mtl': inert,
   gas_copper_enr2: acid,
 };
 

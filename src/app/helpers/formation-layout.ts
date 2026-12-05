@@ -2,11 +2,13 @@ import { Constraint, Model, Variable } from 'glpk-ts';
 
 import { EnvironmentChoice } from '~/helpers/environment-cases';
 import { minimumFormationForges } from '~/helpers/formation-packing';
+import { Rational } from '~/models/rational';
 
 type Terms = [Variable, number][];
 interface Group {
   projections: number;
   variables: Variable[];
+  products?: Map<string, Variable[]>;
 }
 
 interface PackingBranch {
@@ -136,27 +138,36 @@ export interface FormationLayout {
   conflict(): EnvironmentChoice | undefined;
   unboundedChoice?(): EnvironmentChoice;
   preferences(): Terms[];
+  fivePreference?(values: number[]): Terms;
+  arrangement?: {
+    groups: { variables: Variable[]; products: Variable[][] }[];
+    flows: Map<string, [Variable, Rational][]>;
+  };
 }
 
 export function formationLayout(
   model: Model,
   groups: Map<string, Group>,
   forges: Variable,
+  flows?: Map<string, [Variable, Rational][]>,
 ): FormationLayout {
-  const areas = Array.from(groups, ([id, { projections, variables }]) => {
-    const field = model.addVar({
-      type: 'integer',
-      lb: 0,
-      name: `fields-${id}`,
-    });
-    const empty: Terms = [
-      [field, 25],
-      ...variables.map<[Variable, number]>((v) => [v, -1]),
-    ];
-    // Only the last 5×5 area of each colour and tier can be partially occupied.
-    model.addConstr({ coeffs: empty, lb: 0, ub: 24 });
-    return { id, projections, field, empty };
-  });
+  const areas = Array.from(
+    groups,
+    ([id, { projections, variables, products }]) => {
+      const field = model.addVar({
+        type: 'integer',
+        lb: 0,
+        name: `fields-${id}`,
+      });
+      const empty: Terms = [
+        [field, 25],
+        ...variables.map<[Variable, number]>((v) => [v, -1]),
+      ];
+      // Only the last 5×5 area of each colour and tier can be partially occupied.
+      model.addConstr({ coeffs: empty, lb: 0, ub: 24 });
+      return { id, projections, field, empty, products, variables };
+    },
+  );
   const demand: Terms = areas.map((a) => [a.field, a.projections]);
   // In a straight row ordered by descending depth, share up to two ports at each join.
   // Only the two ends and the transition to depth one can leave ports unused (four in total).
@@ -186,6 +197,15 @@ export function formationLayout(
   return {
     forges,
     fields: areas.map((a) => a.field),
+    arrangement: flows
+      ? {
+          groups: areas.map(({ variables, products }) => ({
+            variables,
+            products: [...(products?.values() ?? [])],
+          })),
+          flows,
+        }
+      : undefined,
     // A chain of four-projection fields occupies two additional furnace sites at its ends.
     choices: areas.some((a) => a.projections === 4)
       ? [[[{ row: fourthEnds, lb: 2 }], [{ row: byDepth[3], ub: 0 }]]]
@@ -264,6 +284,86 @@ export function formationLayout(
           [minFilled, -1],
         ],
       ];
+    },
+    fivePreference(values: number[]): Terms {
+      const mixed = areas.filter((area) => (area.products?.size ?? 0) > 1);
+      const count = (variables: Variable[]): number =>
+        Math.round(
+          variables.reduce(
+            (sum, variable) => sum + (values[variable.id - 1] ?? 0),
+            0,
+          ),
+        );
+      const score = mixed.reduce((total, area) => {
+        const counts = [...(area.products?.values() ?? [])].map(count);
+        if (counts.filter((amount) => amount > 0).length < 2) return total;
+        return (
+          total +
+          counts.reduce((sum, amount) => {
+            const remainder = amount % 5;
+            return sum + (remainder === 0 ? 0 : 1);
+          }, 0)
+        );
+      }, 0);
+      // Zero is a global lower bound, so do not add columns or solve again.
+      if (score === 0) return [];
+
+      const k = mixed.reduce(
+        (total, area) => total + (area.products?.size ?? 0),
+        0,
+      );
+      const objective: Terms = [];
+      const forgesUsed = Math.round(values[forges.id - 1]);
+      for (const { projections, products } of mixed) {
+        const entries = [...(products?.values() ?? [])];
+        // Every field uses this many ports and at most 2F ports are available.
+        const maximum = 25 * Math.floor((2 * forgesUsed) / projections);
+        for (let i = 0; i < entries.length; i++) {
+          const solo = model.addVar({ type: 'binary' });
+          const quotient = model.addVar({
+            type: 'integer',
+            lb: 0,
+            ub: Math.ceil(maximum / 5),
+          });
+          const distance = model.addVar({ lb: 0, ub: 2 });
+          const nonmultiple = model.addVar({ type: 'binary' });
+          const positions: Terms = entries[i].map((variable) => [variable, 1]);
+          const others: Terms = entries.flatMap((variables, index) =>
+            index === i
+              ? []
+              : variables.map(
+                  (variable) => [variable, 1] as [Variable, number],
+                ),
+          );
+          model.addConstr({
+            coeffs: [...others, [solo, maximum]],
+            ub: maximum,
+          });
+          for (const sign of [-1, 1]) {
+            model.addConstr({
+              coeffs: [
+                ...positions.map<[Variable, number]>(([variable]) => [
+                  variable,
+                  sign,
+                ]),
+                [quotient, -5 * sign],
+                [distance, -1],
+                [solo, -2],
+              ],
+              ub: 0,
+            });
+          }
+          model.addConstr({
+            coeffs: [
+              [distance, 1],
+              [nonmultiple, -2],
+            ],
+            ub: 0,
+          });
+          objective.push([nonmultiple, 2 * k + 1], [distance, 1]);
+        }
+      }
+      return objective;
     },
   };
 }

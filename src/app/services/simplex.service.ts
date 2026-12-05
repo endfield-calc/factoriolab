@@ -1011,8 +1011,8 @@ export class SimplexService {
           model: m,
           layout: formationLayout,
           choices: environmentChoices,
-          solve: (limitTime) =>
-            this.glpkSimplex(m, hasIntegerConstraints, true, true, limitTime),
+          solve: (limitTime, presolve) =>
+            this.glpkSimplex(m, hasIntegerConstraints, true, true, limitTime, presolve),
           outputs: formationOutputsByItem,
           routes: [
             ...recipeIds
@@ -1172,6 +1172,7 @@ export class SimplexService {
     environmentConstraints = false,
     strictObjective = false,
     limitTime?: number,
+    presolve = false,
   ): [Simplex.ReturnCode | MIP.ReturnCode, Status] {
     const deadline = limitTime == null ? Infinity : performance.now() + limitTime;
     const remaining = (): number | undefined =>
@@ -1212,6 +1213,7 @@ export class SimplexService {
           ? {
               tolInt: 1e-9,
               ...(strictObjective ? { tolObj: 1e-15 } : {}),
+              ...(presolve ? { presolve: true } : {}),
               ...(limitTime == null ? {} : { limitTime: remaining() }),
             }
           : undefined,

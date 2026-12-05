@@ -124,14 +124,14 @@ export const initialSettingsState: SettingsState = {
   inserterCapacity: InserterCapacity.Capacity7,
   costs: {
     factor: rational.one,
-    machine: rational(100n),
+    machine: rational(10n),
     footprint: rational.one,
     unproduceable: rational(1000000n),
     excluded: rational.zero,
     surplus: rational.one,
     maximize: rational(-1000000n),
     recycling: rational(1000n),
-    electric: rational(100n),
+    electric: rational(10n),
   },
 };
 

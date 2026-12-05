@@ -27,15 +27,49 @@ export function addEnvironmentLayout(
   const gasGroups = new Map<string, Map<string, Variable[]>>();
   const formationGroups = new Map<
     string,
-    { projections: number; variables: Variable[] }
+    {
+      projections: number;
+      variables: Variable[];
+      products: Map<string, Variable[]>;
+    }
   >();
+  const formationFlows = new Map<string, [Variable, Rational][]>();
   for (const { recipe, variable } of sources) {
     const demand = environmentDemand(recipe);
     if (!demand) continue;
     if (demand.formation) {
       const { id, projections } = demand.formation;
-      const group = formationGroups.get(id) ?? { projections, variables: [] };
+      const group = formationGroups.get(id) ?? {
+        projections,
+        variables: [],
+        products: new Map<string, Variable[]>(),
+      };
       group.variables.push(variable);
+      // Returned inputs are not products; a recipe is attributable only when
+      // it has a single net positive output.
+      const products = Object.entries(recipe.out).filter(([item, amount]) =>
+        amount.gt(recipe.in[item] ?? rational.zero),
+      );
+      if (products.length === 1) {
+        const item = products[0][0];
+        const variables = group.products.get(item) ?? [];
+        variables.push(variable);
+        group.products.set(item, variables);
+      }
+      for (const item of new Set([
+        ...Object.keys(recipe.in),
+        ...Object.keys(recipe.out),
+      ])) {
+        const net = (recipe.out[item] ?? rational.zero)
+          .sub(recipe.in[item] ?? rational.zero)
+          .div(recipe.time);
+        if (net.isZero()) continue;
+        const positive = net.gt(rational.zero);
+        const key = `${positive ? 'out' : 'in'}:${item}`;
+        const flow = formationFlows.get(key) ?? [];
+        flow.push([variable, positive ? net : net.inverse()]);
+        formationFlows.set(key, flow);
+      }
       formationGroups.set(id, group);
     } else {
       const group =
@@ -119,10 +153,10 @@ export function addEnvironmentLayout(
             ub: override.floor().toNumber(),
             name: 'formation-forges',
           });
-    formation = formationLayout(m, formationGroups, installed);
+    formation = formationLayout(m, formationGroups, installed, formationFlows);
     choices.push(...formation.choices);
     integer = true;
-    if (override != null && override.gt(rational.zero)) {
+    if (override?.gt(rational.zero)) {
       // The manual count limits physical capacity and sets the gas bill while in use.
       const active = m.addVar({ type: 'binary' });
       m.addConstr({

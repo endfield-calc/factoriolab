@@ -32,7 +32,7 @@ import {
   ObjectiveState,
   RecipeObjective,
 } from '~/models/objective';
-import { Rational, rational } from '~/models/rational';
+import { gcd, Rational, rational } from '~/models/rational';
 import {
   CostKey,
   CostSettings,
@@ -54,6 +54,28 @@ function recipeCapacity(recipe: Recipe, value: Rational): Rational {
   return recipe.flags.has('formation') && value.gt(rational.zero)
     ? value.floor()
     : value;
+}
+
+/** Let GLPK branch on total array production as well as on individual tiers. */
+function addFormationOutputTotal(
+  model: Model,
+  sources: [Variable, Rational][],
+): void {
+  if (sources.length < 2) return;
+
+  // The common output unit is the GCD of numerators over the LCM of denominators.
+  const unit = sources
+    .map(([, rate]) => rate)
+    .reduce((a, b) => new Rational(gcd(a.p, b.p), (a.q / gcd(a.q, b.q)) * b.q));
+  const coeffs: [Variable, number][] = [];
+  for (const [variable, rate] of sources) {
+    const weight = rate.div(unit).p;
+    // Omit this redundant row when custom rates would give it large coefficients.
+    if (weight > 1000n) return;
+    coeffs.push([variable, Number(weight)]);
+  }
+  const total = model.addVar({ type: 'integer', lb: 0 });
+  model.addConstr({ coeffs: [...coeffs, [total, -1]], lb: 0, ub: 0 });
 }
 
 export interface ItemValues {
@@ -855,6 +877,16 @@ export class SimplexService {
       const values = state.itemValues[itemId];
       const netCoeffs: [Variable, number][] = [];
       const inputCoeffs: [Variable, number][] = [];
+      const formationOutputs: [Variable, Rational][] = [];
+      function addNetRate(
+        variable: Variable,
+        recipe: Recipe,
+        rate: Rational,
+      ): void {
+        netCoeffs.push([variable, rate.toNumber()]);
+        if (recipe.flags.has('formation') && rate.gt(rational.zero))
+          formationOutputs.push([variable, rate]);
+      }
       const ioRecipeIds = [
         ...state.data.itemAvailableIoRecipeIds[itemId],
         ...(state.environmentRunIds ?? []),
@@ -865,7 +897,7 @@ export class SimplexService {
 
         const val = recipe.output[itemId];
         if (val?.nonzero()) {
-          netCoeffs.push([recipeVarEntities[recipeId], val.toNumber()]);
+          addNetRate(recipeVarEntities[recipeId], recipe, val);
         }
 
         if (recipe.in[itemId]) {
@@ -885,10 +917,7 @@ export class SimplexService {
               recipeObjectiveOutput[itemId] = {};
             recipeObjectiveOutput[itemId][obj.id] = val;
           } else {
-            netCoeffs.push([
-              recipeObjectiveVarEntities[obj.id],
-              val.toNumber(),
-            ]);
+            addNetRate(recipeObjectiveVarEntities[obj.id], recipe, val);
           }
         }
 
@@ -899,6 +928,8 @@ export class SimplexService {
           ]);
         }
       }
+
+      addFormationOutputTotal(m, formationOutputs);
 
       // Add unproduceable coeff
       if (state.unproduceableIds.has(itemId)) {

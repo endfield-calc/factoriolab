@@ -1,6 +1,10 @@
 import { TestBed } from '@angular/core/testing';
+import { MIP, Model } from 'glpk-ts';
+import { of } from 'rxjs';
 
 import { environmentSplitFurnace } from '~/helpers/environment-runs';
+import { ModData } from '~/models/data/mod-data';
+import { ModHash } from '~/models/data/mod-hash';
 import {
   AdjustedRecipe,
   finalizeRecipe,
@@ -14,9 +18,12 @@ import { SimplexResultType } from '~/models/enum/simplex-result-type';
 import { ObjectiveState, RecipeObjective } from '~/models/objective';
 import { rational } from '~/models/rational';
 import { Entities } from '~/models/utils';
+import { DatasetsService } from '~/store/datasets.service';
 import { ItemId, Mocks, RecipeId, TestModule } from '~/tests';
 
 import aefData from '../../data/aef/data.json';
+import aefHash from '../../data/aef/hash.json';
+import { RouterService } from './router.service';
 import {
   ItemValues,
   MatrixSolution,
@@ -457,6 +464,51 @@ describe('SimplexService', () => {
 
   describe('environment support devices', () => {
     const inertRun = 'environment_run_vaporizer_1_gas_inert';
+
+    it('solves the shared copper component plan within a bounded integer search', async () => {
+      const router = TestBed.inject(RouterService);
+      const mod = aefData as unknown as ModData;
+      const hash = aefHash as unknown as ModHash;
+      TestBed.inject(DatasetsService).loadData('aef', mod, hash);
+      spyOn(router.dataSvc, 'requestData').and.returnValue(of([mod, hash]));
+      // v11 share with two trading targets, five balancing furnaces and regional limits.
+      await router.updateState(
+        'aef',
+        {
+          o: [
+            'Ca*5*3', 'DM*2*3', 'EW*5*3',
+            'Z*0*3*11', 'Z*30*3*12', 't*0*3*11',
+            'W*0*3*11', 'W*6*3*12', 'CM*0*3*11', 'CM*30*3*12',
+            'DK*0*3*11', 'DK*17*3*12', 'DJ*0*3*11', 'DJ*27*3*12',
+            'Bg*16**13', 'CI***14',
+          ],
+          rex: 'DF',
+          loc: 'A',
+        },
+        false,
+      );
+      router.objectivesSvc.add({
+        targetId: 'copper_xiranite_ming',
+        unit: ObjectiveUnit.Items,
+      });
+
+      // A node budget catches the original branching explosion independently of CPU speed.
+      const intopt = Model.prototype.intopt;
+      spyOn(Model.prototype, 'intopt').and.callFake(
+        function (this: Model, options?: MIP.Options) {
+          return intopt.call(this, {
+            ...options,
+            callback: (tree) => {
+              if (tree.size.total > 5000) tree.terminate();
+            },
+          });
+        },
+      );
+      const result = router.objectivesSvc.matrixResult();
+      expect(result.resultType).toBe(SimplexResultType.Solved);
+      expect(result.cost?.toNumber()).toBeCloseTo(12135056.771666667, 4);
+      expect(result.environmentRuns?.[environmentSplitFurnace]).toEqual(rational(10));
+    });
 
     function recipe(id: string): AdjustedRecipe {
       const json = aefData.recipes.find((value) => value.id === id);

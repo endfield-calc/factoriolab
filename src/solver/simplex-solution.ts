@@ -6,6 +6,8 @@ import { GlpkReturnCode } from './glpk-result';
 import { SimplexResultType } from './simplex-result-type';
 
 export interface SimplexSolution {
+  /** Whether all layout preferences were resolved after finding a feasible plan. */
+  formationPreferencesComplete?: boolean;
   resultType: SimplexResultType;
   /** GLPK simplex return code */
   returnCode?: GlpkReturnCode;

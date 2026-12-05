@@ -110,6 +110,39 @@ describe('RouterSync Endfield links', () => {
     expect(defaults.config.hash.ef).toBeUndefined();
   });
 
+  it('uses current defaults for omitted costs and retains explicit native costs', async () => {
+    await restore({ v: '11' });
+    expect(service['settingsStore'].state().costs.machine).toEqual(
+      rational(10),
+    );
+    expect(service['settingsStore'].state().costs.unproduceable).toEqual(
+      rational(100000000),
+    );
+    expect(service['settingsStore'].state().costs.recycling).toEqual(
+      rational.one,
+    );
+    expect(endfield.state().electric).toEqual(rational(10));
+
+    await restore({ v: '11', cma: '0', cun: '7', cre: '3' });
+    expect(service['settingsStore'].state().costs.machine).toEqual(
+      rational.zero,
+    );
+    expect(service['settingsStore'].state().costs.unproduceable).toEqual(
+      rational(7),
+    );
+    expect(service['settingsStore'].state().costs.recycling).toEqual(
+      rational(3),
+    );
+    expect(endfield.state().electric).toEqual(rational(10));
+
+    const custom = { ...createEndfieldState(), electric: rational(5, 2) };
+    await restore({ v: '12', cma: '-3/2', ef: encodeEndfield(custom) });
+    expect(service['settingsStore'].state().costs.machine).toEqual(
+      rational(-3, 2),
+    );
+    expect(endfield.state().electric).toEqual(custom.electric);
+  });
+
   for (const swapped of [false, true]) {
     it(`preserves both link formats when hidden IDs are ${swapped ? 'checked' : 'excluded'}`, async () => {
       const settingsStore = service['settingsStore'];

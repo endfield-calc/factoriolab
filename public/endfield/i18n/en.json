@@ -73,10 +73,12 @@
     "environment": {
       "title": "Environment devices",
       "note": "Automatic counts estimate a compact layout and use minimum gas feed. Enter the actual device counts for your build.",
+      "formationNote": "Each 5×5 projection area holds up to 25 positions of one array type and tier. A manual furnace count limits the physical layout. When arrays are used, all entered furnaces are treated as running for equipment cost and gas consumption.",
       "machines": "machines",
       "auto": "Auto"
     },
     "formation": {
+      "preferenceIncomplete": "A feasible layout is shown, but the search for preferred layouts at the same cost is incomplete. Another layout may use fewer furnaces or fill projection areas more evenly.",
       "position": "affected positions",
       "note": "Array output uses the conversion chance at each affected position. Unconverted items remain and count toward item input limits. Fully overlapping arrays of the same type raise the tier. Fully overlapping L- and T-Arrays form an E-Array. The belt and projection layout determines the number of generators and Xiragen use."
     },

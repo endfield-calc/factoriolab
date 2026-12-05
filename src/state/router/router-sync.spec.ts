@@ -143,7 +143,6 @@ const mockZipPartial: ZipData<LabParams> = {
     mps: 'productivity-module',
     rnp: '1',
     cfa: '2',
-    cma: '10',
     cun: '0',
     cex: '100',
     csu: '0',
@@ -175,7 +174,6 @@ const mockZipPartial: ZipData<LabParams> = {
     mps: 'G',
     rnp: '1',
     cfa: '2',
-    cma: '10',
     cun: '0',
     cex: '100',
     csu: '0',
@@ -335,6 +333,7 @@ describe('RouterSync', () => {
           ...initialSettingsState,
           costs: {
             ...initialSettingsState.costs,
+            machine: rational(100),
             unproduceable: rational(1000000),
             recycling: rational(1000),
           },
@@ -344,6 +343,7 @@ describe('RouterSync', () => {
         table: initialTableState,
       });
       for (const format of ['bare', 'hash'] as const) {
+        expect(result.config[format].cma).toBe('100');
         expect(result.config[format].cun).toBe('1000000');
         expect(result.config[format].cre).toBe('1000');
       }

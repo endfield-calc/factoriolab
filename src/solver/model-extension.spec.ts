@@ -69,7 +69,7 @@ function objective(
     type,
     unit: ObjectiveUnit.Machines,
     machineId,
-  } as RecipeObjective;
+  };
 }
 
 function state(recipes: AdjustedRecipe[] = [recipe('r')]): SimplexState {
@@ -1033,6 +1033,21 @@ describe('Solver model extension', () => {
   });
 
   describe('model input and solution defenses', () => {
+    it('returns zero for negative roundoff at the physical lower bound and keeps tiny positive rates', () => {
+      const model = new Model();
+      const machine = model.addVar({ lb: 0 });
+      const read = spyOnProperty(Variable.prototype, 'value', 'get');
+      const quantity = (): number | undefined =>
+        validateModelSolution(model, [], new Set(), [], false).values.get(
+          machine,
+        );
+      read.and.returnValue(-7.5e-20);
+      expect(quantity()).toBe(0);
+      read.and.returnValue(7.5e-20);
+      expect(quantity()).toBe(7.5e-20);
+      read.and.returnValue(-1);
+      expect(quantity).toThrowError(/lower bound/);
+    });
     it('converts finite rationals without losing nonzero values at the GLPK boundary', () => {
       expect(finiteNumber(rational.zero, 'fixture')).toBe(0);
       expect(finiteNumber(rational(7n, 4n), 'fixture')).toBe(1.75);

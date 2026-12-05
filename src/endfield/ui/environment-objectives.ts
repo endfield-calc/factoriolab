@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  inject,
   input,
   output,
 } from '@angular/core';
@@ -11,6 +12,7 @@ import { Icon } from '~/components/icon/icon';
 import { InputNumber } from '~/components/input-number/input-number';
 import { Recipe } from '~/data/schema/recipe';
 import { Rational, rational } from '~/rational/rational';
+import { SettingsStore } from '~/state/settings/settings-store';
 import { TranslatePipe } from '~/translate/translate-pipe';
 
 export interface EnvironmentOverrideChange {
@@ -32,6 +34,13 @@ export class EndfieldEnvironmentObjectives {
   readonly recipes = input<Readonly<Partial<Record<string, Recipe>>>>({});
   readonly overrideChange = output<EnvironmentOverrideChange>();
   protected readonly entries = computed(() => Object.entries(this.runs()));
+  private readonly settings = inject(SettingsStore);
+  protected readonly hasFormation = computed(() => {
+    const run = this.settings
+      .endfieldData()
+      ?.environment?.runs.find((entry) => entry.gasEnv == null);
+    return run != null && this.runs()[run.id] != null;
+  });
   private readonly edited = new Set<string>();
 
   protected markEdited(id: string): void {

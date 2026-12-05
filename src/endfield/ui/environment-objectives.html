@@ -4,6 +4,9 @@
     [attr.aria-label]="'endfield.environment.title' | translate"
   >
     <p>{{ 'endfield.environment.note' | translate }}</p>
+    @if (hasFormation()) {
+      <p>{{ 'endfield.environment.formationNote' | translate }}</p>
+    }
     @for (entry of entries(); track entry[0]) {
       @let id = entry[0];
       <div class="gap-2 flex flex-wrap items-center">

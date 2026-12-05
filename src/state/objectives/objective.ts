@@ -27,7 +27,7 @@ export type ObjectiveState = Objective & RecipeState;
 
 export type ObjectiveSettings = Objective & RecipeSettings;
 
-export interface RecipeObjective extends Objective {
+export interface RecipeObjective extends ObjectiveState {
   unit: ObjectiveUnit.Machines;
   recipe: AdjustedRecipe;
 }

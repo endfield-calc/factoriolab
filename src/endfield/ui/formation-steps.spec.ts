@@ -75,6 +75,8 @@ describe('formation result display', () => {
     expect(text()).toContain('L-Array T1');
     const producer = data.recipes.find((recipe) => recipe.id === id)!
       .producers![0];
+    expect(settings.dataset().machineRecord[producer].size).toEqual([1, 1]);
+    expect(objectives.totals().machines[producer]).toBeUndefined();
     const machineIcon = fixture.debugElement
       .queryAll(By.directive(Icon))
       .find(

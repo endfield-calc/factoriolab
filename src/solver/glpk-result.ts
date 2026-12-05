@@ -8,6 +8,8 @@ export type GlpkReturnCode =
   | MIP.ReturnCode;
 
 export interface GlpkResult {
+  /** Whether all layout preferences were resolved after finding a feasible plan. */
+  formationPreferencesComplete?: boolean;
   surplus: Record<string, Rational>;
   recipes: Record<string, Rational>;
   unproduceable: Record<string, Rational>;

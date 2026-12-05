@@ -112,12 +112,40 @@ test('environment requirements and producer classifications survive publication 
     const formation = environment.formations[recipe.producers[0]];
     assert.ok(formation && formation.projections > 0, recipe.id);
     assert.equal(parseMachine(items.get(recipe.producers[0]).machine).endfieldWikiGroup, '__virtual');
+    assert.deepEqual(
+      parseMachine(items.get(recipe.producers[0]).machine).size,
+      [1, 1],
+      recipe.id,
+    );
   }
   assert.equal(environment.formations.formation_magic_heng_2.projections, 4);
   assert.equal(parseMachine(items.get('phase_trans_1').machine).endfieldWikiGroup, 'wiki_group_building_assemble');
   assert.equal(parseMachine(items.get('grinder_1').machine).endfieldWikiGroup, 'wiki_group_building_basic');
   for (const id of ['vaporizer_1', 'magic_spawner_2'])
     assert.equal(items.get(id).machine.type, undefined);
+});
+
+test('pipe-dependent production is restricted to Wuling', () => {
+  const fluids = new Set(
+    data.items
+      .filter((item) => item.types?.includes('fluid'))
+      .map((item) => item.id),
+  );
+  const restricted = data.recipes.filter(
+    (recipe) =>
+      [...Object.keys(recipe.in), ...Object.keys(recipe.out)].some((id) =>
+        fluids.has(id),
+      ) ||
+      recipe.gasEnv != null ||
+      recipe.flags?.includes('formation'),
+  );
+  assert.ok(restricted.some((recipe) => recipe.id === '__miner_water'));
+  for (const recipe of restricted) {
+    assert.ok(Array.isArray(recipe.locations), recipe.id);
+    assert.ok(recipe.locations.every((id) => id === 'jinlong'), recipe.id);
+  }
+  for (const item of transfer.items)
+    assert.ok(!fluids.has(item.itemId), item.itemId);
 });
 
 test('calculation, category, location, and icon references resolve', () => {

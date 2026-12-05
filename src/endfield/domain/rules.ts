@@ -8,16 +8,30 @@ import type {
 
 import { EndfieldState, ovenId } from './model';
 
+interface ProductionAvailability {
+  readonly recipeIds: ReadonlySet<string>;
+  readonly machineIds: ReadonlySet<string>;
+}
+
+export function availableProduction(
+  availability: ProductionAvailability,
+  recipeId: string,
+  machineId?: string,
+): boolean {
+  return (
+    availability.recipeIds.has(recipeId) &&
+    (machineId == null || availability.machineIds.has(machineId))
+  );
+}
+
 /** Only variables actually present in the model can consume a shared budget. */
 export function compileEndfieldRules(
   state: EndfieldState,
   variables: readonly CalculationVariable[],
   input: {
     readonly transferRecipeIds: ReadonlySet<string>;
-    readonly availability?: {
-      readonly recipeIds: ReadonlySet<string>;
-      readonly machineIds: ReadonlySet<string>;
-    };
+    readonly isFormation?: (recipeId: string) => boolean;
+    readonly availability?: ProductionAvailability;
   },
 ): ModelRules {
   const { availability, transferRecipeIds } = input;
@@ -36,12 +50,18 @@ export function compileEndfieldRules(
   ): LinearRule['terms'] =>
     selected.map(({ ref }) => ({ ref, coefficient: 1 }));
 
+  for (const variable of variables) {
+    if (input.isFormation?.(variable.recipeId)) addInteger(variable.ref);
+  }
+
   if (availability != null) {
     for (const variable of variables) {
       if (
-        !availability.recipeIds.has(variable.recipeId) ||
-        (variable.machineId != null &&
-          !availability.machineIds.has(variable.machineId))
+        !availableProduction(
+          availability,
+          variable.recipeId,
+          variable.machineId,
+        )
       )
         constraints.push({
           id: `ef:availability:${variable.ref.kind}:${variable.ref.id}`,

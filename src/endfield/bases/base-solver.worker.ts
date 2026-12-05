@@ -30,6 +30,7 @@ self.onmessage = async ({ data }: MessageEvent<BaseJob>): Promise<void> => {
             region.data,
             data.metadata,
             {},
+            region.settings.availableRecipeIds,
           ),
         },
       ]),

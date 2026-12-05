@@ -76,7 +76,7 @@ export function createEndfieldState(): EndfieldState {
     machineLimits: { enabled: false, limits: { [ovenId]: rational(16) } },
     transferEnabled: false,
     transferSource: 'tundra',
-    electric: rational.one,
+    electric: rational(10),
     resourceRecipeSettings: {},
     checkedDerived: new Set(),
   };

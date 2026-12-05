@@ -1109,7 +1109,9 @@ describe('Adjustment', () => {
         recipesStore.adjustedDataset(),
       );
       expect(adjustedRecipe[RecipeId.Coal].cost).toEqual(rational(8143n, 20n));
-      expect(adjustedRecipe[RecipeId.CopperCable].cost).toEqual(rational(9n));
+      expect(adjustedRecipe[RecipeId.CopperCable].cost).toEqual(
+        initialSettingsState.costs.machine.mul(rational(9n)),
+      );
     });
 
     it('should adjust recycling cost', () => {

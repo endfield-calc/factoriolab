@@ -3606,6 +3606,10 @@
         "speed": 1,
         "type": "electric",
         "usage": 0,
+        "size": [
+          1,
+          1
+        ],
         "locations": [
           "jinlong"
         ],
@@ -3626,6 +3630,10 @@
         "speed": 1,
         "type": "electric",
         "usage": 0,
+        "size": [
+          1,
+          1
+        ],
         "locations": [
           "jinlong"
         ],
@@ -3646,6 +3654,10 @@
         "speed": 1,
         "type": "electric",
         "usage": 0,
+        "size": [
+          1,
+          1
+        ],
         "locations": [
           "jinlong"
         ],
@@ -3666,6 +3678,10 @@
         "speed": 1,
         "type": "electric",
         "usage": 0,
+        "size": [
+          1,
+          1
+        ],
         "locations": [
           "jinlong"
         ],
@@ -3686,6 +3702,10 @@
         "speed": 1,
         "type": "electric",
         "usage": 0,
+        "size": [
+          1,
+          1
+        ],
         "locations": [
           "jinlong"
         ],
@@ -3706,6 +3726,10 @@
         "speed": 1,
         "type": "electric",
         "usage": 0,
+        "size": [
+          1,
+          1
+        ],
         "locations": [
           "jinlong"
         ],
@@ -3726,6 +3750,10 @@
         "speed": 1,
         "type": "electric",
         "usage": 0,
+        "size": [
+          1,
+          1
+        ],
         "locations": [
           "jinlong"
         ],
@@ -3746,6 +3774,10 @@
         "speed": 1,
         "type": "electric",
         "usage": 0,
+        "size": [
+          1,
+          1
+        ],
         "locations": [
           "jinlong"
         ],
@@ -3766,6 +3798,10 @@
         "speed": 1,
         "type": "electric",
         "usage": 0,
+        "size": [
+          1,
+          1
+        ],
         "locations": [
           "jinlong"
         ],
@@ -3786,6 +3822,10 @@
         "speed": 1,
         "type": "electric",
         "usage": 0,
+        "size": [
+          1,
+          1
+        ],
         "locations": [
           "jinlong"
         ],
@@ -4671,7 +4711,10 @@
         "mix_pool_1",
         "mix_pool_2"
       ],
-      "icon": "liquid_plant_grass_1"
+      "icon": "liquid_plant_grass_1",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "carbon_powder-plant_moss_powder_1",
@@ -4967,7 +5010,10 @@
         "mix_pool_1",
         "mix_pool_2"
       ],
-      "icon": "liquid_plant_grass_2"
+      "icon": "liquid_plant_grass_2",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "carbon_mtl-plant_moss_1",
@@ -5727,7 +5773,10 @@
       "producers": [
         "miner_4"
       ],
-      "icon": "pSkp8UtzR"
+      "icon": "pSkp8UtzR",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "copper_powder",
@@ -5785,7 +5834,10 @@
       "producers": [
         "phase_trans_2"
       ],
-      "icon": "TIRc8l-Ov"
+      "icon": "TIRc8l-Ov",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "copper_enr",
@@ -5805,7 +5857,10 @@
         "mix_pool_1",
         "mix_pool_2"
       ],
-      "icon": "copper_enr"
+      "icon": "copper_enr",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_2-copper_enr",
@@ -5823,7 +5878,10 @@
       "producers": [
         "phase_trans_2"
       ],
-      "icon": "1x5_iFxrl"
+      "icon": "1x5_iFxrl",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_2-copper_enr2",
@@ -5841,7 +5899,10 @@
       "producers": [
         "phase_trans_2"
       ],
-      "icon": "grKjDDYLU"
+      "icon": "grKjDDYLU",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "copper_bottle",
@@ -6043,7 +6104,10 @@
       "producers": [
         "phase_trans_2"
       ],
-      "icon": "BdMxTKvQP"
+      "icon": "BdMxTKvQP",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "magic_balancer_1-copper_bright",
@@ -6079,7 +6143,10 @@
       "producers": [
         "phase_trans_2"
       ],
-      "icon": "SKXdzSG5F"
+      "icon": "SKXdzSG5F",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "copper_ming_cmpt",
@@ -6149,7 +6216,10 @@
         "mix_pool_1",
         "mix_pool_2"
       ],
-      "icon": "liquid_copper"
+      "icon": "liquid_copper",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_1-liquid_copper",
@@ -6167,7 +6237,10 @@
       "producers": [
         "phase_trans_1"
       ],
-      "icon": "eNbizvaDC"
+      "icon": "eNbizvaDC",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "liquid_copper_enr",
@@ -6185,7 +6258,10 @@
       "producers": [
         "liquid_purifier_1"
       ],
-      "icon": "liquid_copper_enr"
+      "icon": "liquid_copper_enr",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_1-liquid_copper_enr",
@@ -6203,7 +6279,10 @@
       "producers": [
         "phase_trans_1"
       ],
-      "icon": "21JXqNHcO"
+      "icon": "21JXqNHcO",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_1-gas_copper",
@@ -6221,7 +6300,10 @@
       "producers": [
         "phase_trans_1"
       ],
-      "icon": "6cFT0YI85"
+      "icon": "6cFT0YI85",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_2-gas_copper",
@@ -6239,7 +6321,10 @@
       "producers": [
         "phase_trans_2"
       ],
-      "icon": "MzFhhwu9q"
+      "icon": "MzFhhwu9q",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_1-gas_copper_enr",
@@ -6257,7 +6342,10 @@
       "producers": [
         "phase_trans_1"
       ],
-      "icon": "3nEkFN4v3"
+      "icon": "3nEkFN4v3",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "gas_copper_enr-gas_inert",
@@ -6276,7 +6364,10 @@
         "liquid_purifier_1"
       ],
       "gasEnv": 1,
-      "icon": "LESvbc0cp"
+      "icon": "LESvbc0cp",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "gas_copper_enr",
@@ -6294,7 +6385,10 @@
       "producers": [
         "liquid_purifier_1"
       ],
-      "icon": "gas_copper_enr"
+      "icon": "gas_copper_enr",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_2-gas_copper_enr",
@@ -6312,7 +6406,10 @@
       "producers": [
         "phase_trans_2"
       ],
-      "icon": "F26jLFsSM"
+      "icon": "F26jLFsSM",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "gas_copper_enr2",
@@ -6331,7 +6428,10 @@
         "gas_reactor_1"
       ],
       "gasEnv": 3,
-      "icon": "ynGeJZzIH"
+      "icon": "ynGeJZzIH",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_2-gas_copper_enr2",
@@ -6349,7 +6449,10 @@
       "producers": [
         "phase_trans_2"
       ],
-      "icon": "ugzGGeljq"
+      "icon": "ugzGGeljq",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_2-gas_copper_enr_heng",
@@ -6367,7 +6470,10 @@
       "producers": [
         "phase_trans_2"
       ],
-      "icon": "FVD_V1gkz"
+      "icon": "FVD_V1gkz",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_2-gas_xiranite_enr_heng",
@@ -6385,7 +6491,10 @@
       "producers": [
         "phase_trans_2"
       ],
-      "icon": "3yH_sUEon"
+      "icon": "3yH_sUEon",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "gas_copper_bright_clear",
@@ -6404,7 +6513,10 @@
       "producers": [
         "gas_reactor_1"
       ],
-      "icon": "gas_copper_bright_clear"
+      "icon": "gas_copper_bright_clear",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "gas_copper_bright_clear-purifier",
@@ -6422,7 +6534,10 @@
       "producers": [
         "liquid_purifier_1"
       ],
-      "icon": "--fy8JitE"
+      "icon": "--fy8JitE",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "liquid_cleaner_1-gas_copper_bright_turbid",
@@ -6439,7 +6554,10 @@
       ],
       "cost": 0,
       "usage": 50,
-      "icon": "3H826tx7z"
+      "icon": "3H826tx7z",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_2-gas_copper_bright_clear",
@@ -6457,7 +6575,10 @@
       "producers": [
         "phase_trans_2"
       ],
-      "icon": "XvL38FqFc"
+      "icon": "XvL38FqFc",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "xiranite_powder-carbon_mtl",
@@ -6476,7 +6597,10 @@
         "xiranite_oven_1"
       ],
       "gasEnv": 1,
-      "icon": "tk28kQJ4M"
+      "icon": "tk28kQJ4M",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "xiranite_powder-carbon_enr",
@@ -6494,7 +6618,10 @@
       "producers": [
         "xiranite_oven_1"
       ],
-      "icon": "5FnJGJYHD"
+      "icon": "5FnJGJYHD",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_2-xiranite_powder",
@@ -6511,7 +6638,10 @@
       "producers": [
         "phase_trans_2"
       ],
-      "icon": "D9uBSezBN"
+      "icon": "D9uBSezBN",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "xiranite_poly",
@@ -6531,7 +6661,10 @@
         "mix_pool_1",
         "mix_pool_2"
       ],
-      "icon": "xiranite_poly"
+      "icon": "xiranite_poly",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "xiranite_enr_powder",
@@ -6549,7 +6682,10 @@
       "producers": [
         "xiranite_oven_1"
       ],
-      "icon": "xiranite_enr_powder"
+      "icon": "xiranite_enr_powder",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_2-xiranite_enr_powder",
@@ -6567,7 +6703,10 @@
       "producers": [
         "phase_trans_2"
       ],
-      "icon": "o7qlvjIpX"
+      "icon": "o7qlvjIpX",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "magic_balancer_1-xiranite_enr_powder",
@@ -6603,7 +6742,10 @@
       "producers": [
         "phase_trans_2"
       ],
-      "icon": "3XnGkDb8n"
+      "icon": "3XnGkDb8n",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "liquid_xiranite",
@@ -6622,7 +6764,10 @@
         "mix_pool_1",
         "mix_pool_2"
       ],
-      "icon": "liquid_xiranite"
+      "icon": "liquid_xiranite",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_1-liquid_xiranite",
@@ -6640,7 +6785,10 @@
       "producers": [
         "phase_trans_1"
       ],
-      "icon": "KsAbKo-kL"
+      "icon": "KsAbKo-kL",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "liquid_xiranite_enr",
@@ -6659,7 +6807,10 @@
         "mix_pool_1",
         "mix_pool_2"
       ],
-      "icon": "liquid_xiranite_enr"
+      "icon": "liquid_xiranite_enr",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_1-liquid_xiranite_enr",
@@ -6677,7 +6828,10 @@
       "producers": [
         "phase_trans_1"
       ],
-      "icon": "eVII5GgNz"
+      "icon": "eVII5GgNz",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "liquid_xiranite_poly",
@@ -6697,7 +6851,10 @@
         "mix_pool_1",
         "mix_pool_2"
       ],
-      "icon": "liquid_xiranite_poly"
+      "icon": "liquid_xiranite_poly",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "liquid_xiranite_poly-purifier",
@@ -6715,7 +6872,10 @@
       "producers": [
         "liquid_purifier_1"
       ],
-      "icon": "qUq983O5F"
+      "icon": "qUq983O5F",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "liquid_water",
@@ -6733,7 +6893,10 @@
       "producers": [
         "pump_1"
       ],
-      "icon": "liquid_water"
+      "icon": "liquid_water",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_1-liquid_water",
@@ -6751,7 +6914,10 @@
       "producers": [
         "phase_trans_1"
       ],
-      "icon": "tnHAWZomJ"
+      "icon": "tnHAWZomJ",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "liquid_acid",
@@ -6769,7 +6935,10 @@
       "producers": [
         "pump_2"
       ],
-      "icon": "liquid_acid"
+      "icon": "liquid_acid",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_1-liquid_acid",
@@ -6787,7 +6956,10 @@
       "producers": [
         "phase_trans_1"
       ],
-      "icon": "n1F3_H0xn"
+      "icon": "n1F3_H0xn",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_1-gas_water",
@@ -6805,7 +6977,10 @@
       "producers": [
         "phase_trans_1"
       ],
-      "icon": "ngnifkfVC"
+      "icon": "ngnifkfVC",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_1-gas_xiranite",
@@ -6822,7 +6997,10 @@
       "producers": [
         "phase_trans_1"
       ],
-      "icon": "VM4dhho2c"
+      "icon": "VM4dhho2c",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_2-gas_xiranite",
@@ -6840,7 +7018,10 @@
       "producers": [
         "phase_trans_2"
       ],
-      "icon": "eAPSNjYPO"
+      "icon": "eAPSNjYPO",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "gas_xiranite_enr",
@@ -6858,7 +7039,10 @@
       "producers": [
         "liquid_purifier_1"
       ],
-      "icon": "gas_xiranite_enr"
+      "icon": "gas_xiranite_enr",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "gas_xiranite_enr-gas_inert",
@@ -6877,7 +7061,10 @@
         "liquid_purifier_1"
       ],
       "gasEnv": 1,
-      "icon": "4N6PISlNQ"
+      "icon": "4N6PISlNQ",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_1-gas_xiranite_enr",
@@ -6895,7 +7082,10 @@
       "producers": [
         "phase_trans_1"
       ],
-      "icon": "08QnmafUO"
+      "icon": "08QnmafUO",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_2-gas_xiranite_enr",
@@ -6913,7 +7103,10 @@
       "producers": [
         "phase_trans_2"
       ],
-      "icon": "4uTTruYze"
+      "icon": "4uTTruYze",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_1-gas_acid",
@@ -6931,7 +7124,10 @@
       "producers": [
         "phase_trans_1"
       ],
-      "icon": "BTDiP1-WN"
+      "icon": "BTDiP1-WN",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "formation_magic_ming_item_copper_ming_1",
@@ -7509,7 +7705,10 @@
       "producers": [
         "gas_pump_1"
       ],
-      "icon": "gas_inert"
+      "icon": "gas_inert",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "gas_xiranite",
@@ -7527,7 +7726,10 @@
       "producers": [
         "gas_pump_1"
       ],
-      "icon": "gas_xiranite"
+      "icon": "gas_xiranite",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "liquid_cleaner_1-sewage",
@@ -7544,7 +7746,10 @@
       ],
       "cost": -1,
       "usage": 50,
-      "icon": "gMs3wV6Mc"
+      "icon": "gMs3wV6Mc",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "liquid_cleaner_1-xiranite_lowpoly",
@@ -7561,7 +7766,10 @@
       ],
       "cost": 0,
       "usage": 50,
-      "icon": "LIU8uRWtP"
+      "icon": "LIU8uRWtP",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "liquid_cleaner_1-xiranite_poly",
@@ -7578,7 +7786,10 @@
       ],
       "cost": 0,
       "usage": 50,
-      "icon": "MZA0Aj7xM"
+      "icon": "MZA0Aj7xM",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "sewage-treat",
@@ -7594,7 +7805,10 @@
         "liquid_clean_gate"
       ],
       "cost": -30,
-      "icon": "RSg0ZawgK"
+      "icon": "RSg0ZawgK",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "sewage-treat-export",
@@ -7612,7 +7826,10 @@
         "liquid_recycle_gate"
       ],
       "cost": -50,
-      "icon": "CZoh2vwOX"
+      "icon": "CZoh2vwOX",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "bottled_food_1",
@@ -9072,7 +9289,10 @@
         "gas_reactor_1"
       ],
       "gasEnv": 1,
-      "icon": "InN_zV0Bo"
+      "icon": "InN_zV0Bo",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_2-activity_copper_poly_gas",
@@ -9094,7 +9314,10 @@
       "producers": [
         "phase_trans_2"
       ],
-      "icon": "mokYxBo_D"
+      "icon": "mokYxBo_D",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "phase_trans_2-activity_copper_poly",
@@ -9116,7 +9339,10 @@
       "producers": [
         "phase_trans_2"
       ],
-      "icon": "hOwR0Jem2"
+      "icon": "hOwR0Jem2",
+      "locations": [
+        "jinlong"
+      ]
     },
     {
       "id": "activity_copper_poly_cmpt",
@@ -9223,7 +9449,10 @@
       "producers": [
         "__miner_pump_1"
       ],
-      "icon": "liquid_water"
+      "icon": "liquid_water",
+      "locations": [
+        "jinlong"
+      ]
     }
   ],
   "locations": [

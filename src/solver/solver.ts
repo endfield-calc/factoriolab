@@ -17,7 +17,6 @@ import {
 } from '~/state/objectives/objective';
 import { ObjectiveType } from '~/state/objectives/objective-type';
 import { GlpkAlgorithm } from '~/state/preferences/glpk-algorithm';
-import { RecipeState } from '~/state/recipes/recipe-state';
 import {
   CostKey,
   FACTORIO_FLUID_COST_RATIO,
@@ -37,6 +36,8 @@ import {
   solveEnvironmentCases,
   validateEnvironmentActivity,
 } from './environment';
+import { FormationLayout } from './formation-layout';
+import { FORMATION_COST_TOLERANCE, solveFormationPlan } from './formation-plan';
 import { GlpkReturnCode } from './glpk-result';
 import { ItemValues } from './item-values';
 import {
@@ -119,6 +120,11 @@ export class Solver {
       unboundedRecipeId: solution.unboundedRecipeId,
       time: solution.time,
       cost: solution.cost,
+      ...(solution.formationPreferencesComplete == null
+        ? {}
+        : {
+            formationPreferencesComplete: solution.formationPreferencesComplete,
+          }),
     };
     const environment = modelContext?.environment;
     if (state.environmentRunIds?.length && environment) {
@@ -137,7 +143,12 @@ export class Solver {
         for (const [id, value] of totals)
           if (value > ENVIRONMENT_TOLERANCE) active.add(id);
         for (const id of state.environmentRunIds)
-          if (solution.recipes[id]?.nonzero()) active.add(id);
+          if (
+            solution.recipes[id]?.nonzero() ||
+            (environment.formationRunId === id &&
+              environment.overrides[id] != null)
+          )
+            active.add(id);
       } else state.environmentRunIds.forEach((id) => active.add(id));
       result.environmentRuns = Object.fromEntries(
         state.environmentRunIds
@@ -214,11 +225,20 @@ export class Solver {
             break;
           }
           case ObjectiveType.Input: {
-            // Parse outputs and add them as though they were item objective inputs
+            // Machine inputs are folded directly into the balance, before availability rows.
+            if (
+              modelContext?.isAvailable?.(obj.recipe.id, obj.machineId) ===
+              false
+            )
+              break;
+            const capacity = modelContext?.environment?.demand(obj.recipe)
+              ?.formation
+              ? obj.value.floor()
+              : obj.value;
             for (const itemId of Object.keys(obj.recipe.out).filter((i) =>
               obj.recipe.produces.has(i),
             )) {
-              const rate = obj.value.mul(obj.recipe.output[itemId]);
+              const rate = capacity.mul(obj.recipe.output[itemId]);
               this.addItemValue(state.itemValues, itemId, rate, 'in');
             }
             break;
@@ -457,6 +477,12 @@ export class Solver {
       unproduceableIds,
       excludedIds,
       cost: glpkResult.cost,
+      ...(glpkResult.formationPreferencesComplete == null
+        ? {}
+        : {
+            formationPreferencesComplete:
+              glpkResult.formationPreferencesComplete,
+          }),
     };
   }
 
@@ -599,7 +625,7 @@ export class Solver {
             description: {
               ref: { kind: 'objective', id: obj.id },
               recipeId: obj.recipe.id,
-              machineId: (obj as RecipeObjective & RecipeState).machineId,
+              machineId: obj.machineId,
             },
             variable: recipeObjectiveVarRecord[obj.id],
             ...(obj.type === ObjectiveType.Output ? { fixed: obj.value } : {}),
@@ -666,6 +692,7 @@ export class Solver {
           variable: recipeObjectiveVarRecord[objective.id],
         })),
       ];
+      const layouts: FormationLayout[] = [];
       const environmentChoices: EnvironmentChoice[] =
         state.modelContext?.environment && environmentRunIds.size
           ? addEnvironmentLayout(
@@ -675,6 +702,7 @@ export class Solver {
               recipeVarRecord,
               rows,
               environmentIntegers,
+              layouts,
             )
           : [];
 
@@ -919,28 +947,43 @@ export class Solver {
         [...environmentRunIds].map((id) => [id, recipeVarRecord[id]]),
       );
       const start = Date.now();
-      const solveModel = (): [GlpkReturnCode, Status] => {
+      const solveModel = (limitTime?: number): [GlpkReturnCode, Status] => {
+        const started = Date.now();
         let [code, current] = this.glpkSimplex(
           m,
           state.glpkAlgorithm,
           environmentRunIds.size > 0,
+          limitTime,
         );
         if (code === 'ok' && current === 'optimal' && mip) {
+          const remaining =
+            limitTime == null ? undefined : limitTime - (Date.now() - started);
+          if (remaining != null && remaining <= 0)
+            return ['time_limit', 'undefined'];
           code = m.intopt({
             msgLevel: 'off',
             tolInt: environmentIntegers.size ? 1e-9 : INTEGER_TOLERANCE,
+            ...(layouts.length ? { tolObj: FORMATION_COST_TOLERANCE } : {}),
+            ...(remaining == null ? {} : { limitTime: remaining }),
           });
           current = m.statusMIP;
         }
         return [code, current];
       };
-      const capture = ():
-        | ReturnType<typeof validateModelSolution>
-        | undefined => {
+      const capture = (
+        limitTime?: number,
+      ): ReturnType<typeof validateModelSolution> | undefined => {
+        const started = Date.now();
         try {
+          const validationRows = layouts.length
+            ? [
+                ...closedRows,
+                ...layouts.flatMap((layout) => layout.dynamicRows),
+              ]
+            : closedRows;
           let result = validateModelSolution(
             m,
-            closedRows,
+            validationRows,
             integers,
             extension.integerRows,
             mip,
@@ -949,8 +992,10 @@ export class Solver {
           if (mip && environmentRunIds.size) {
             const bounds = [...integers].map((variable) => ({
               variable,
-              lower: variable.lb,
-              upper: variable.ub,
+              lower:
+                variable.lb ?? (variable.type === 'binary' ? 0 : undefined),
+              upper:
+                variable.ub ?? (variable.type === 'binary' ? 1 : undefined),
             }));
             const boundaries = m.constrs
               .filter((row) => isLayoutBoundary(row.name) && row.ub != null)
@@ -966,11 +1011,14 @@ export class Solver {
                 m,
                 state.glpkAlgorithm,
                 true,
+                limitTime == null
+                  ? undefined
+                  : Math.max(0, limitTime - (Date.now() - started)),
               );
               if (code !== 'ok' || status !== 'optimal') return undefined;
               result = validateModelSolution(
                 m,
-                closedRows,
+                validationRows,
                 integers,
                 extension.integerRows,
                 false,
@@ -1004,8 +1052,9 @@ export class Solver {
       };
       let returnCode: GlpkReturnCode;
       let status: Status;
+      let formationPreferencesComplete: boolean | undefined;
       let selected: ReturnType<typeof validateModelSolution> | undefined;
-      if (!environmentChoices.length) {
+      if (!layouts.length && !environmentChoices.length) {
         [returnCode, status] = solveModel();
         if (
           returnCode === 'ok' &&
@@ -1019,25 +1068,37 @@ export class Solver {
           }
         }
       } else {
-        const picked = solveEnvironmentCases(
-          m,
-          environmentChoices,
-          mip,
-          solveModel,
-          capture,
-          () => {
-            // An unbounded LP need not contain an integer-feasible point.
-            const coefficients = m.vars.map((variable) => variable.obj);
-            try {
-              m.vars.forEach((variable) => (variable.obj = 0));
-              return solveModel();
-            } finally {
-              m.vars.forEach(
-                (variable, index) => (variable.obj = coefficients[index]),
-              );
-            }
-          },
-        );
+        const probe = (limitTime?: number): [GlpkReturnCode, Status] => {
+          // An unbounded LP need not contain an integer-feasible point.
+          const coefficients = m.vars.map((variable) => variable.obj);
+          try {
+            m.vars.forEach((variable) => (variable.obj = 0));
+            return solveModel(limitTime);
+          } finally {
+            m.vars.forEach(
+              (variable, index) => (variable.obj = coefficients[index]),
+            );
+          }
+        };
+        const picked = layouts.length
+          ? solveFormationPlan(
+              m,
+              layouts,
+              environmentChoices,
+              solveModel,
+              capture,
+              probe,
+              integers,
+            )
+          : solveEnvironmentCases(
+              m,
+              environmentChoices,
+              mip,
+              solveModel,
+              capture,
+              probe,
+            );
+        formationPreferencesComplete = picked.formationPreferencesComplete;
         returnCode = picked.returnCode;
         status = picked.status;
         selected = picked.selected;
@@ -1166,6 +1227,9 @@ export class Solver {
       return {
         returnCode,
         status: optimalityUncertain ? 'feasible' : status,
+        ...(formationPreferencesComplete == null
+          ? {}
+          : { formationPreferencesComplete }),
         time,
         surplus,
         unproduceable,
@@ -1184,6 +1248,7 @@ export class Solver {
     model: Model,
     glpkAlgorithm: GlpkAlgorithm,
     environmentConstraints = false,
+    limitTime?: number,
   ): [GlpkReturnCode, Status] {
     const options = environmentConstraints
       ? {
@@ -1191,7 +1256,14 @@ export class Solver {
           tolPrimal: Math.min(this.simplexConfig.tolPrimal ?? 1e-7, 1e-9),
         }
       : this.simplexConfig;
-    const returnCode = model[glpkAlgorithm](options);
+    const returnCode = model[glpkAlgorithm](
+      limitTime == null
+        ? options
+        : {
+            ...options,
+            limitTime: Math.min(limitTime, options.limitTime ?? limitTime),
+          },
+    );
     return [returnCode, model.status];
   }
   //#endregion

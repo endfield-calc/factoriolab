@@ -2,12 +2,16 @@ import { TestBed } from '@angular/core/testing';
 import { loadModule } from 'glpk-ts';
 
 import rawData from '/public/data/aef/data.json';
+import rawHash from '/public/data/aef/hash.json';
+import rawTransfer from '/public/data/aef/transfer.json';
 import { ModData } from '~/data/schema/mod-data';
 import {
   AdjustedRecipe,
   finalizeRecipe,
   parseRecipe,
 } from '~/data/schema/recipe';
+import { endfieldAdjustmentProvider } from '~/endfield/adapters/calculation-extension';
+import { createEndfieldEnvironment } from '~/endfield/domain/environment';
 import {
   createEndfieldState,
   ovenId,
@@ -24,7 +28,10 @@ import { ObjectiveUnit } from '~/state/objectives/objective-unit';
 import { AdjustedDataset } from '~/state/settings/dataset';
 import { Settings } from '~/state/settings/settings';
 import { initialSettingsState } from '~/state/settings/settings-state';
+import { SettingsStore } from '~/state/settings/settings-store';
+import { TestModule } from '~/tests/test-module';
 
+import { BaseCalculation } from './base-calculation';
 import {
   BasePlanBase,
   BasePlanInput,
@@ -154,6 +161,33 @@ function resource(
 
 function close(actual: Rational | undefined, expected: number): void {
   expect(actual?.toNumber() ?? 0).toBeCloseTo(expected, 7);
+}
+
+function formationRecipe(
+  id: string,
+  inputs: Record<string, number>,
+  outputs: Record<string, number>,
+): AdjustedRecipe {
+  const result = recipe(id, inputs, outputs);
+  result.flags.add('formation');
+  return result;
+}
+
+function formationRegion(initial: BasePlanRegion): BasePlanRegion {
+  const forge = recipe('forge', { fuel: 1 }, {});
+  return {
+    ...initial,
+    environment: {
+      runs: { forge },
+      overrides: {},
+      fieldCapacity: 25,
+      formationRunId: 'forge',
+      demand: (entry) =>
+        entry.flags.has('formation')
+          ? { runId: 'forge', formation: { id: 'tier-1', projections: 1 } }
+          : undefined,
+    },
+  };
 }
 
 describe('joint base solver', () => {
@@ -770,6 +804,301 @@ describe('joint base solver', () => {
     close(result.regions['r'].external['gas'], 2);
   });
 
+  it('rounds formation positions and counts forges independently in each base', () => {
+    const array = formationRecipe('array', {}, { product: 1 });
+    const r = formationRegion(region([array], ['fuel']));
+    const result = solve({
+      bases: [
+        base('A', 'r', { product: 0.25 }),
+        base('B', 'r', { product: 0.25 }),
+      ],
+      regions: { r },
+    });
+    expect(result.resultType).toBe('solved');
+    expect(typeof result.formationPreferencesComplete).toBe('boolean');
+    for (const id of ['A', 'B']) {
+      close(
+        result.bases[id].steps.find((step) => step.recipeId === 'array')
+          ?.machines,
+        1,
+      );
+      close(result.bases[id].environmentRuns['forge'], 1);
+      close(result.bases[id].warehouse.output['product'], 1);
+      close(result.bases[id].warehouse.input['fuel'], 1);
+    }
+    close(result.regions['r'].external['fuel'], 2);
+    close(result.regions['r'].inventory['product'], 2);
+  });
+
+  it('keeps the cheaper integer route when a large fixed cost makes the gap small', () => {
+    const expensive = formationRecipe('expensive', {}, { product: 1 });
+    expensive.cost = rational(101, 100);
+    const cheap = formationRecipe('cheap', {}, { product: 4 });
+    const initial = formationRegion(region([expensive, cheap], ['fuel']));
+    const r: BasePlanRegion = {
+      ...initial,
+      settings: {
+        ...initial.settings,
+        costs: { ...initial.settings.costs, surplus: rational.zero },
+      },
+    };
+    const result = solve({
+      bases: [base('A', 'r', { product: 1 })],
+      regions: { r },
+    });
+    expect(result.resultType).toBe('solved');
+    expect(result.simplexStatus).toBe('feasible');
+    expect(result.formationPreferencesComplete).toBeFalse();
+    expect(
+      result.bases['A'].steps.some((step) => step.recipeId === 'expensive'),
+    ).toBeFalse();
+    close(
+      result.bases['A'].steps.find((step) => step.recipeId === 'cheap')
+        ?.machines,
+      1,
+    );
+    close(result.cost, 100000002);
+  });
+
+  it('shares an integer formation surplus and can reset an unused override', () => {
+    const array = formationRecipe('array', {}, { x: 3 });
+    const finish = recipe('finish', { x: 2 }, { y: 1 });
+    const r = formationRegion(region([array, finish], ['fuel']));
+    const second = {
+      ...base('B', 'r', { y: 1 }),
+      environmentOverrides: { forge: rational(5) },
+    };
+    const result = solve({
+      bases: [base('A', 'r', { x: 1 }), second],
+      regions: { r },
+    });
+    expect(result.resultType).toBe('solved');
+    close(result.bases['A'].warehouse.output['x'], 3);
+    close(result.bases['A'].environmentRuns['forge'], 1);
+    close(result.bases['B'].warehouse.input['x'], 2);
+    close(result.bases['B'].environmentRuns['forge'], 0);
+    expect(Object.keys(result.bases['B'].environmentRuns)).toContain('forge');
+    close(result.regions['r'].inventory['x'], 1);
+
+    const reset = solve({
+      bases: [{ ...second, environmentOverrides: {} }],
+      regions: { r },
+    });
+    expect(reset.resultType).toBe('solved');
+    close(reset.bases['B'].environmentRuns['forge'], 1);
+    close(
+      reset.bases['B'].steps.find((step) => step.recipeId === 'array')
+        ?.machines,
+      1,
+    );
+  });
+
+  it('keeps the shared resource supply and each base in separate formation layouts', () => {
+    const arrayA = formationRecipe('array-a', {}, { a: 1 });
+    const arrayB = formationRecipe('array-b', {}, { b: 1 });
+    const mine = recipe('copper_ore-liquid_water', { b: 1 }, { copper_ore: 1 });
+    const r = formationRegion(
+      resource(region([arrayA, arrayB, mine], ['fuel']), 'copper_ore', mine),
+    );
+    const result = solve({
+      bases: [base('A', 'r', { a: 1 })],
+      regions: { r },
+    });
+    expect(result.resultType).toBe('solved');
+    close(result.bases['A'].environmentRuns['forge'], 1);
+    close(
+      result.regions['r'].supplySteps.find((step) => step.recipeId === 'forge')
+        ?.machines,
+      1,
+    );
+    close(result.regions['r'].external['fuel'], 2);
+    close(result.regions['r'].supplyWarehouse.output['copper_ore'], 1);
+    close(result.regions['r'].inventory['copper_ore'], 1);
+  });
+
+  it('honors a zero manual forge count by selecting an available alternative', () => {
+    const array = formationRecipe('array', {}, { product: 1 });
+    const alternative = recipe('alternative', {}, { product: 1 });
+    alternative.cost = rational(5);
+    const r = formationRegion(region([array, alternative], ['fuel']));
+    const manual = {
+      ...base('A', 'r', { product: 0.25 }),
+      environmentOverrides: { forge: rational.zero },
+    };
+    const result = solve({ bases: [manual], regions: { r } });
+    expect(result.resultType).toBe('solved');
+    expect(
+      result.bases['A'].steps.some((step) => step.recipeId === 'array'),
+    ).toBeFalse();
+    close(
+      result.bases['A'].steps.find((step) => step.recipeId === 'alternative')
+        ?.machines,
+      0.25,
+    );
+    close(result.bases['A'].environmentRuns['forge'], 0);
+    close(result.bases['A'].warehouse.output['product'], 0.25);
+    close(result.regions['r'].external['fuel'], 0);
+
+    const withoutAlternative = formationRegion(region([array], ['fuel']));
+    expect(
+      solve({ bases: [manual], regions: { r: withoutAlternative } }).resultType,
+    ).toBe('failed');
+  });
+
+  it('uses a manual forge count as an independent layout capacity', () => {
+    const array = formationRecipe('array', {}, { product: 1 });
+    const r = formationRegion(region([array], ['fuel']));
+    const manual = {
+      ...base('A', 'r', { product: 51 }),
+      environmentOverrides: { forge: rational.one },
+    };
+    expect(solve({ bases: [manual], regions: { r } }).resultType).toBe(
+      'failed',
+    );
+    const sufficient = {
+      ...manual,
+      environmentOverrides: { forge: rational(2) },
+    };
+    const result = solve({ bases: [sufficient], regions: { r } });
+    expect(result.resultType).toBe('solved');
+    close(result.bases['A'].environmentRuns['forge'], 2);
+    close(result.bases['A'].warehouse.output['product'], 51);
+  });
+
+  it('keeps real formation availability and forge use isolated by region', () => {
+    const metadata = (rawData as unknown as ModData).endfield!.environment!;
+    const array = realRecipe('formation_magic_ming_item_copper_ming_1');
+    const ordinary = recipe('ordinary', {}, { widget: 1 });
+    const gas = recipe('gas_xiranite', {}, { gas_xiranite: 1 });
+    const initial = region([array, ordinary, gas]);
+    const runs = Object.fromEntries(
+      metadata.runs.map((run) => [
+        run.id,
+        recipe(run.id, { [run.gasItemId]: run.consumptionPerMinute / 60 }, {}),
+      ]),
+    );
+    const data = {
+      ...initial.data,
+      adjustedRecipe: { ...initial.data.adjustedRecipe, ...runs },
+    };
+    const jinlongIds = new Set([array.id, ordinary.id, gas.id]);
+    const tundraIds = new Set([ordinary.id]);
+    const jinlong: BasePlanRegion = resource(
+      {
+        ...initial,
+        data,
+        settings: {
+          ...initial.settings,
+          availableRecipeIds: jinlongIds,
+          locationIds: new Set(['jinlong']),
+        },
+        environment: createEndfieldEnvironment(data, metadata, {}, jinlongIds),
+      },
+      'gas_xiranite',
+      gas,
+      0.1,
+    );
+    const tundra: BasePlanRegion = {
+      ...initial,
+      data,
+      settings: {
+        ...initial.settings,
+        availableRecipeIds: tundraIds,
+        locationIds: new Set(['tundra']),
+      },
+      environment: createEndfieldEnvironment(data, metadata, {}, tundraIds),
+    };
+    expect(tundra.environment?.demand(array)).toBeUndefined();
+    const result = solve({
+      bases: [
+        base('A', 'jinlong', { copper_ming: 0.021 }),
+        base('B', 'tundra', { widget: 1 }),
+      ],
+      regions: { jinlong, tundra },
+    });
+    expect(result.resultType).toBe('solved');
+    close(
+      result.bases['A'].steps.find((step) => step.recipeId === array.id)
+        ?.machines,
+      2,
+    );
+    close(
+      result.bases['A'].environmentRuns['environment_run_magic_spawner_2'],
+      1,
+    );
+    close(result.bases['A'].warehouse.output['copper_ming'], 0.04);
+    expect(result.bases['B'].environmentRuns).toEqual({});
+  });
+
+  it('does not assign a transferred formation product or its forge to the destination', () => {
+    const array = formationRecipe('array', {}, { x: 3 });
+    const finish = recipe('finish', { x: 1 }, { y: 1 });
+    const jinlong = formationRegion(region([array], ['fuel', 'y']));
+    const tundra = region([finish], ['x']);
+    const state = {
+      ...createEndfieldState(),
+      transferEnabled: true,
+      transferSource: 'jinlong',
+    };
+    const transfer: EndfieldTransferData = {
+      schemaVersion: 1,
+      sources: [{ domainId: 'a', locationId: 'jinlong', capacity: 3600 }],
+      items: [{ itemId: 'x', value: 1, sourceDomainIds: ['a'] }],
+    };
+    const result = solve({
+      bases: [base('A', 'jinlong', { x: 1 }), base('B', 'tundra', { y: 1 })],
+      regions: { jinlong, tundra },
+      state,
+      transfer,
+    });
+    expect(result.resultType).toBe('solved');
+    close(result.bases['A'].environmentRuns['forge'], 1);
+    close(result.transfers[0]?.rate, 1);
+    close(result.bases['B'].warehouse.input['x'], 1);
+    expect(result.bases['B'].environmentRuns).toEqual({});
+    expect(
+      result.bases['B'].steps.some((step) => step.recipeId === 'forge'),
+    ).toBeFalse();
+    close(result.regions['jinlong'].inventory['x'], 2);
+  });
+
+  it('checks joint integer feasibility before reporting an unbounded formation model', () => {
+    const first = formationRecipe('first-array', {}, { x: 1 });
+    first.cost = rational(-10);
+    const second = formationRecipe('second-array', { iron_ore: 1 }, { y: 1 });
+    const mine = recipe('iron_ore', {}, { iron_ore: 1 });
+    const initial = formationRegion(
+      resource(region([first, second, mine], ['fuel']), 'iron_ore', mine, 0.5),
+    );
+    const r: BasePlanRegion = {
+      ...initial,
+      settings: {
+        ...initial.settings,
+        costs: {
+          ...initial.settings.costs,
+          surplus: rational.zero,
+          unproduceable: rational.zero,
+        },
+      },
+    };
+    const bases = [base('A', 'r', { x: 1 }), base('B', 'r', { y: 0.5 })];
+    const impossible = solve({ bases, regions: { r } });
+    expect(impossible.resultType).toBe('failed');
+    expect(
+      impossible.simplexStatus === 'no_feasible' ||
+        impossible.returnCode === 'no_primal_feasible',
+    ).toBeTrue();
+    expect(impossible.numericalFailure).toBeUndefined();
+
+    const enough = {
+      ...r,
+      resourceRates: { ...r.resourceRates, iron_ore: rational.one },
+    };
+    const unbounded = solve({ bases, regions: { r: enough } });
+    expect(unbounded.resultType).toBe('failed');
+    expect(unbounded.simplexStatus).toBe('unbounded');
+  });
+
   it('uses a manual environment override for a small positive target', () => {
     const product = recipe('product', {}, { product: 1 });
     const gasRun = recipe('gas-run', { gas: 1 }, {});
@@ -885,5 +1214,66 @@ describe('joint base solver', () => {
     close(result.bases['A'].environmentRuns['gas-run'], 2);
     close(result.bases['B'].environmentRuns['gas-run'], 0);
     expect(Object.keys(result.bases['B'].environmentRuns)).toEqual(['gas-run']);
+  });
+});
+
+describe('published locations in the joint base solver', () => {
+  beforeAll(async () => {
+    await loadModule('glpk.all.wasm');
+  });
+
+  it('does not make a Wuling-only pipeline in Valley IV', () => {
+    TestBed.configureTestingModule({
+      imports: [TestModule],
+      providers: [
+        endfieldAdjustmentProvider,
+        { provide: SettingsStore, useClass: SettingsStore },
+      ],
+    });
+    const settings = TestBed.inject(SettingsStore);
+    settings.apply({
+      modId: 'aef',
+      locationIds: new Set(['tundra', 'jinlong']),
+    });
+    settings['modDataResource'].set(rawData as unknown as ModData);
+    settings['modHashResource'].set(rawHash);
+    settings['transferResource'].set(rawTransfer as EndfieldTransferData);
+    const regions = TestBed.inject(BaseCalculation).regions();
+    const id = 'iron_bottle-liquid_water';
+    const published = (rawData as unknown as ModData).recipes.find(
+      (entry) => entry.id === id,
+    );
+    expect(published?.locations).toEqual(['jinlong']);
+    expect(regions['jinlong'].settings.availableRecipeIds.has(id)).toBeTrue();
+    expect(regions['tundra'].settings.availableRecipeIds.has(id)).toBeFalse();
+    const withEnvironment = Object.fromEntries(
+      Object.entries(regions).map(([regionId, region]) => [
+        regionId,
+        {
+          ...region,
+          environment: createEndfieldEnvironment(
+            region.data,
+            (rawData as unknown as ModData).endfield!.environment,
+            {},
+            region.settings.availableRecipeIds,
+          ),
+        },
+      ]),
+    );
+    const solveRegion = (regionId: string): BasePlanResult =>
+      solveBasePlan({
+        solver: TestBed.inject(Solver),
+        bases: [base('A', regionId, { [id]: 1 / 60 })],
+        regions: withEnvironment,
+        state: createEndfieldState(),
+        glpkAlgorithm: 'simplex',
+      });
+    const tundra = solveRegion('tundra');
+    expect(tundra.resultType).toBe('failed');
+    const jinlong = solveRegion('jinlong');
+    expect(jinlong.resultType).toBe('solved');
+    expect(
+      jinlong.bases['A'].steps.some((step) => step.recipeId === id),
+    ).toBeTrue();
   });
 });

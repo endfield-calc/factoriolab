@@ -18,6 +18,7 @@ import { DialogData } from '~/components/dialog/dialog';
 import { FormField } from '~/components/form-field/form-field';
 import { InputNumber } from '~/components/input-number/input-number';
 import { Tooltip } from '~/components/tooltip/tooltip';
+import { createEndfieldState } from '~/endfield/domain/model';
 import { EndfieldStore } from '~/endfield/state/endfield-store';
 import { Rational, rational } from '~/rational/rational';
 import { CostKey, costKeys } from '~/state/settings/cost-settings';
@@ -46,6 +47,7 @@ export class CostSettingsDialog implements DialogData {
   protected readonly dialogRef = inject(DialogRef);
   private readonly endfieldStore = inject(EndfieldStore);
   private readonly settingsStore = inject(SettingsStore);
+  private readonly defaultElectric = createEndfieldState().electric;
 
   private readonly committedCosts = computed(
     () => this.settingsStore.state().costs,
@@ -61,7 +63,7 @@ export class CostSettingsDialog implements DialogData {
     const init = initialSettingsState.costs;
     return (
       costKeys.some((k) => !init[k].eq(edit[k])) ||
-      !rational.one.eq(this.editElectric())
+      !this.defaultElectric.eq(this.editElectric())
     );
   });
 
@@ -88,7 +90,7 @@ export class CostSettingsDialog implements DialogData {
   reset(): void {
     this.draft.set({
       costs: initialSettingsState.costs,
-      electric: rational.one,
+      electric: this.defaultElectric,
     });
   }
 

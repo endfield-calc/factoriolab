@@ -1,0 +1,10 @@
+{
+  "endfield": {
+    "environment": {
+      "formationNote": "Chaque zone de projection de 5×5 accueille jusqu’à 25 emplacements de même formation et de même niveau. Le nombre de fours saisi limite l’installation. Dès qu’une formation est utilisée, le calcul compte le coût et la consommation de gaz de tous les fours saisis."
+    },
+    "formation": {
+      "preferenceIncomplete": "Une disposition réalisable a été trouvée. La recherche de variantes au même coût utilisant moins de fours ou remplissant les zones de projection plus régulièrement reste inachevée."
+    }
+  }
+}

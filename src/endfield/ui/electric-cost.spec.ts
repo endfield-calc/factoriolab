@@ -77,7 +77,7 @@ describe('CostSettingsDialog with Endfield defaults', () => {
       fixture.componentInstance['editValue']().surplus.eq(rational.one),
     ).toBeTrue();
     expect(
-      fixture.componentInstance['editElectric']()?.eq(rational.one),
+      fixture.componentInstance['editElectric']()?.eq(rational(10)),
     ).toBeTrue();
     expect(settings.settings().costs.surplus.eq(rational(4))).toBeTrue();
     expect(endfield.state().electric.eq(rational(2))).toBeTrue();
@@ -95,7 +95,7 @@ describe('CostSettingsDialog with Endfield defaults', () => {
     click('reset');
     click('ok');
     expect(settings.settings().costs.surplus.eq(rational.one)).toBeTrue();
-    expect(endfield.state().electric.eq(rational.one)).toBeTrue();
+    expect(endfield.state().electric.eq(rational(10))).toBeTrue();
   });
 
   it('saves valid edits to both stores together and rejects a negative electric weight', () => {

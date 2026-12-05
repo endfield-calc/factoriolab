@@ -11,7 +11,10 @@ import { baseId } from '~/data/schema/quality';
 import { prepareEndfieldObjectives } from '~/endfield/adapters/calculation-extension';
 import { createEndfieldEnvironment } from '~/endfield/domain/environment';
 import { resourceFromObjectiveId } from '~/endfield/domain/model';
-import { compileEndfieldRules } from '~/endfield/domain/rules';
+import {
+  availableProduction,
+  compileEndfieldRules,
+} from '~/endfield/domain/rules';
 import { EndfieldStore } from '~/endfield/state/endfield-store';
 import { Option } from '~/option/option';
 import { Rational, rational } from '~/rational/rational';
@@ -170,13 +173,19 @@ export class ObjectivesStore extends RecordStore<ObjectiveState> {
       };
       modelContext = {
         recipeSettings: context.recipeSettings,
+        isAvailable: (id, machineId): boolean =>
+          availableProduction(availability, id, machineId),
         environment: createEndfieldEnvironment(
           data,
           this.settingsStore.endfieldData()?.environment,
           state.environmentOverrides,
+          settings.availableRecipeIds,
         ),
         compile: (variables): ModelRules =>
           compileEndfieldRules(state, variables, {
+            isFormation: (id) =>
+              settings.availableRecipeIds.has(id) &&
+              raw.recipeRecord[id]?.flags.has('formation'),
             availability,
             transferRecipeIds,
           }),

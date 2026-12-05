@@ -7,6 +7,8 @@ import { SimplexResultType } from './simplex-result-type';
 import { Step } from './step';
 
 export interface SimplexResult {
+  /** Whether all layout preferences were resolved after finding a feasible plan. */
+  formationPreferencesComplete?: boolean;
   steps: Step[];
   resultType: SimplexResultType;
   /** GLPK simplex return code */

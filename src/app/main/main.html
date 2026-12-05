@@ -73,6 +73,11 @@
               'endfield.feasiblePlan' | translate
             }}</span>
           }
+          @if (result().formationPreferencesComplete === false) {
+            <span role="status" class="block">{{
+              'endfield.formation.preferenceIncomplete' | translate
+            }}</span>
+          }
         } @else if (plan.mode() === 'bases' && baseCalculation.calculating()) {
           {{ 'endfield.bases.calculating' | translate }}
         } @else {

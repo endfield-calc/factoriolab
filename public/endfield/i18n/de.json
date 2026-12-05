@@ -1,0 +1,10 @@
+{
+  "endfield": {
+    "environment": {
+      "formationNote": "Jede 5×5-Projektionsfläche fasst bis zu 25 Plätze derselben Formation und Stufe. Die eingegebene Ofenzahl begrenzt den Aufbau. Bei aktiven Formationen zählen die Gerätekosten und der Gasverbrauch aller eingegebenen Öfen."
+    },
+    "formation": {
+      "preferenceIncomplete": "Ein umsetzbarer Aufbau wurde gefunden. Die Suche nach gleich teuren Varianten mit weniger Öfen oder gleichmäßiger gefüllten Projektionsflächen ist noch nicht abgeschlossen."
+    }
+  }
+}

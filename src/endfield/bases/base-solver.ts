@@ -19,6 +19,11 @@ import {
   solveEnvironmentCases,
   validateEnvironmentActivity,
 } from '~/solver/environment';
+import type { FormationLayout } from '~/solver/formation-layout';
+import {
+  FORMATION_COST_TOLERANCE,
+  solveFormationPlan,
+} from '~/solver/formation-plan';
 import type { GlpkReturnCode } from '~/solver/glpk-result';
 import {
   addModelRow,
@@ -113,6 +118,8 @@ export interface BasePlanResult {
   readonly resultType: SimplexResultType;
   /** A numerical consistency check failed; this does not prove infeasibility. */
   readonly numericalFailure?: true;
+  /** Whether all formation layout preferences were optimized. */
+  readonly formationPreferencesComplete?: boolean;
   readonly bases: Readonly<Record<string, BasePlanBaseResult>>;
   readonly regions: Readonly<Record<string, BasePlanRegionResult>>;
   readonly transfers: readonly BasePlanTransfer[];
@@ -570,6 +577,7 @@ export function solveBasePlan(input: BasePlanInput): BasePlanResult {
     const bindings: ModelBinding[] = [];
     const environmentIntegers = new Set<Variable>();
     const choices: EnvironmentChoice[] = [];
+    const layouts: FormationLayout[] = [];
     const regionModels = new Map<string, RegionModel>();
     for (const graph of graphs.values())
       regionModels.set(graph.id, {
@@ -838,6 +846,7 @@ export function solveBasePlan(input: BasePlanInput): BasePlanResult {
             entry.runs,
             rows,
             environmentIntegers,
+            layouts,
           ),
         );
       }
@@ -874,7 +883,9 @@ export function solveBasePlan(input: BasePlanInput): BasePlanResult {
             ).length > 1;
           if (
             rate.gt(rational.zero) &&
-            (multiProduct || extension.integerVariables.has(variable))
+            (multiProduct ||
+              extension.integerVariables.has(variable) ||
+              environmentIntegers.has(variable))
           )
             continue;
           if (rate.gt(rational.zero)) hasSingleProduct = true;
@@ -1072,6 +1083,10 @@ export function solveBasePlan(input: BasePlanInput): BasePlanResult {
         ? { ...row, upper: row.upper + LAYOUT_BOUNDARY_TOLERANCE }
         : row,
     );
+    const checkedRows = (): ModelRow[] => [
+      ...(mip ? closedRows : rows),
+      ...layouts.flatMap((layout) => layout.dynamicRows),
+    ];
     let optimalityUncertain = false;
     const materialMismatch = (
       values: ReadonlyMap<Variable, number>,
@@ -1118,31 +1133,54 @@ export function solveBasePlan(input: BasePlanInput): BasePlanResult {
         ),
       );
     let smallInfeasibilityUncertain = false;
-    const solve = (): [GlpkReturnCode, Status] => {
-      let code: GlpkReturnCode = model[input.glpkAlgorithm](simplexOptions);
+    const optionsUntil = (deadline?: number): Simplex.Options =>
+      deadline == null
+        ? simplexOptions
+        : {
+            ...simplexOptions,
+            limitTime: Math.min(
+              Math.max(0, deadline - Date.now()),
+              simplexOptions.limitTime ?? Infinity,
+            ),
+          };
+    const solve = (limitTime?: number): [GlpkReturnCode, Status] => {
+      const deadline = limitTime == null ? undefined : Date.now() + limitTime;
+      let code: GlpkReturnCode = model[input.glpkAlgorithm](
+        optionsUntil(deadline),
+      );
       let status = model.status;
       if (
         hasSmallTarget &&
         (status === 'no_feasible' || code === 'no_primal_feasible')
       ) {
         if (input.glpkAlgorithm !== 'exact') {
-          code = model.exact(simplexOptions);
+          code = model.exact(optionsUntil(deadline));
           status = model.status;
         }
         if (code !== 'ok' || status !== 'optimal')
           smallInfeasibilityUncertain = true;
       }
       if (code === 'ok' && status === 'optimal' && mip) {
-        code = model.intopt({ msgLevel: 'off', tolInt: INTEGER_TOLERANCE });
+        code = model.intopt({
+          msgLevel: 'off',
+          tolInt: layouts.length ? 1e-9 : INTEGER_TOLERANCE,
+          ...(layouts.length ? { tolObj: FORMATION_COST_TOLERANCE } : {}),
+          ...(deadline == null
+            ? {}
+            : { limitTime: optionsUntil(deadline).limitTime }),
+        });
         status = model.statusMIP;
       }
       return [code, status];
     };
-    const capture = (): ReturnType<typeof validateModelSolution> => {
+    const capture = (
+      limitTime?: number,
+    ): ReturnType<typeof validateModelSolution> => {
+      const deadline = limitTime == null ? undefined : Date.now() + limitTime;
       try {
         const initial = validateModelSolution(
           model,
-          closedRows,
+          checkedRows(),
           integers,
           extension.integerRows,
           mip,
@@ -1166,7 +1204,7 @@ export function solveBasePlan(input: BasePlanInput): BasePlanResult {
             }
             for (const { row, upper } of boundaries)
               if (upper != null) row.ub = upper + LAYOUT_BOUNDARY_TOLERANCE;
-            const code = model[input.glpkAlgorithm](simplexOptions);
+            const code = model[input.glpkAlgorithm](optionsUntil(deadline));
             if (code !== 'ok' || model.status !== 'optimal') {
               throw new NumericalSolutionError(
                 'Unable to refine integer solution',
@@ -1174,7 +1212,7 @@ export function solveBasePlan(input: BasePlanInput): BasePlanResult {
             }
             selected = validateModelSolution(
               model,
-              closedRows,
+              checkedRows(),
               integers,
               extension.integerRows,
               false,
@@ -1218,14 +1256,14 @@ export function solveBasePlan(input: BasePlanInput): BasePlanResult {
             }
             for (const { row, upper } of boundaries)
               if (upper != null) row.ub = upper + LAYOUT_BOUNDARY_TOLERANCE;
-            const code = model.exact(simplexOptions);
+            const code = model.exact(optionsUntil(deadline));
             if (code !== 'ok' || model.status !== 'optimal')
               throw new NumericalSolutionError(
                 `Exact material check failed: ${mismatch}`,
               );
             selected = validateModelSolution(
               model,
-              mip ? closedRows : rows,
+              checkedRows(),
               integers,
               extension.integerRows,
               false,
@@ -1246,7 +1284,7 @@ export function solveBasePlan(input: BasePlanInput): BasePlanResult {
               variable.bounds = [lower, upper];
           }
         }
-        for (const row of mip ? closedRows : rows) {
+        for (const row of checkedRows()) {
           let activity = 0;
           let scale = 0;
           for (const [variable, coefficient] of row.coeffs) {
@@ -1313,7 +1351,9 @@ export function solveBasePlan(input: BasePlanInput): BasePlanResult {
                   ).length > 1;
                 if (
                   output.gt(rational.zero) &&
-                  (isCoproduct || extension.integerVariables.has(variable))
+                  (isCoproduct ||
+                    extension.integerVariables.has(variable) ||
+                    environmentIntegers.has(variable))
                 )
                   return sum;
                 return (
@@ -1359,11 +1399,11 @@ export function solveBasePlan(input: BasePlanInput): BasePlanResult {
         throw new NumericalSolutionError(String(error));
       }
     };
-    const probe = (): [GlpkReturnCode, Status] => {
+    const probe = (limitTime?: number): [GlpkReturnCode, Status] => {
       const objectives = model.vars.map((variable) => variable.obj);
       try {
         model.vars.forEach((variable) => (variable.obj = 0));
-        return solve();
+        return solve(limitTime);
       } finally {
         model.vars.forEach(
           (variable, index) => (variable.obj = objectives[index]),
@@ -1374,17 +1414,35 @@ export function solveBasePlan(input: BasePlanInput): BasePlanResult {
     let code: GlpkReturnCode;
     let status: Status;
     let checked: ReturnType<typeof capture> | undefined;
+    let formationPreferencesComplete: boolean | undefined;
     let numericalFailure = false;
-    const checkedCapture = (): ReturnType<typeof capture> | undefined => {
+    const checkedCapture = (
+      limitTime?: number,
+    ): ReturnType<typeof capture> | undefined => {
       try {
-        return capture();
+        return capture(limitTime);
       } catch (error) {
         if (!(error instanceof NumericalSolutionError)) throw error;
         numericalFailure = true;
         return undefined;
       }
     };
-    if (choices.length) {
+    if (layouts.length) {
+      const result = solveFormationPlan(
+        model,
+        layouts,
+        choices,
+        solve,
+        checkedCapture,
+        probe,
+        integers,
+      );
+      code = result.returnCode;
+      status = result.status;
+      checked = result.selected;
+      formationPreferencesComplete = result.formationPreferencesComplete;
+      if (result.numericalUnresolved) optimalityUncertain = true;
+    } else if (choices.length) {
       const result = solveEnvironmentCases(
         model,
         choices,
@@ -1486,7 +1544,11 @@ export function solveBasePlan(input: BasePlanInput): BasePlanResult {
             owner.environment?.demand(entry.recipe)?.runId === id &&
             checkedModelValue(checked.values, entry.variable) > 0,
         );
-        if (active)
+        if (
+          active ||
+          (owner.environment?.formationRunId === id &&
+            owner.base.environmentOverrides[id] != null)
+        )
           environmentRuns[id] = modelQuantity(
             checkedModelValue(checked.values, variable),
           );
@@ -1542,6 +1604,9 @@ export function solveBasePlan(input: BasePlanInput): BasePlanResult {
     }
     return {
       resultType: 'solved',
+      ...(formationPreferencesComplete == null
+        ? {}
+        : { formationPreferencesComplete }),
       bases,
       regions,
       transfers: transfers.flatMap(({ variable, ...transfer }) => {

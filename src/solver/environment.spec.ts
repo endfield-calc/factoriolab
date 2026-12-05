@@ -9,7 +9,9 @@ import {
   solveEnvironmentCases,
   validateEnvironmentActivity,
 } from './environment';
-import { ModelRow } from './model-extension';
+import { FormationLayout } from './formation-layout';
+import { solveFormationPlan } from './formation-plan';
+import { ModelRow, validateModelSolution } from './model-extension';
 
 describe('environment device layout', () => {
   beforeAll(async () => {
@@ -29,6 +31,7 @@ describe('environment device layout', () => {
     const runId = 'run';
     const rows: ModelRow[] = [];
     const integers = new Set<import('glpk-ts').Variable>();
+    const layouts: FormationLayout[] = [];
     const run = model.addVar({
       name: runId,
       type: override == null ? 'integer' : 'continuous',
@@ -76,6 +79,7 @@ describe('environment device layout', () => {
       { [runId]: run },
       rows,
       integers,
+      layouts,
     );
     const mip = integers.size > 0;
     const solveModel = (): [
@@ -93,6 +97,25 @@ describe('environment device layout', () => {
       }
       return [code, status];
     };
+    if (layouts.length) {
+      const result = solveFormationPlan(
+        model,
+        layouts,
+        choices,
+        solveModel,
+        () =>
+          validateModelSolution(
+            model,
+            [...rows, ...layouts.flatMap((l) => l.dynamicRows)],
+            integers,
+            [],
+            mip,
+          ),
+        () => ['ok', 'optimal'],
+        integers,
+      );
+      return result.selected?.values.get(run) ?? NaN;
+    }
     if (choices.length) {
       const result = solveEnvironmentCases(
         model,
@@ -154,7 +177,7 @@ describe('environment device layout', () => {
       ]),
     ).toBe(3);
     expect(solve([{ id: 'a', amount: 51, depth: 4 }])).toBe(8);
-    expect(solve([{ id: 'a', amount: 25.0005, depth: 4 }])).toBe(6);
+    expect(solve([{ id: 'a', amount: 26, depth: 4 }])).toBe(6);
   });
 
   it('rounds each gas recipe before grouping four machines per disperser', () => {
@@ -170,28 +193,27 @@ describe('environment device layout', () => {
 
   it('does not treat a 1e-6 machine requirement as zero', () => {
     expect(solve([{ id: 'a', amount: 0.000001 }])).toBe(1);
-    expect(solve([{ id: 'a', amount: 0.000001, depth: 4 }])).toBe(4);
+    expect(solve([{ id: 'a', amount: 1, depth: 4 }])).toBe(4);
     expect(solve([{ id: 'a', amount: 0.000001 }], rational(3, 2))).toBeCloseTo(
       1.5,
       7,
     );
-    expect(
-      solve([{ id: 'a', amount: 0.000001, depth: 4 }], rational(3, 2)),
-    ).toBeCloseTo(1.5, 7);
+    expect(solve([{ id: 'a', amount: 1, depth: 4 }], rational(3, 2))).toBeNaN();
   });
 
   it('does not create a field at zero or an extra field on an exact boundary when gas consumption is rewarded', () => {
     expect(solve([{ id: 'a', amount: 0, depth: 4 }], undefined, -1)).toBe(0);
     expect(solve([{ id: 'a', amount: 25, depth: 4 }], undefined, -1)).toBe(4);
-    expect(solve([{ id: 'a', amount: 25.0005, depth: 4 }], undefined, -1)).toBe(
-      6,
-    );
+    expect(solve([{ id: 'a', amount: 26, depth: 4 }], undefined, -1)).toBe(6);
   });
 
   it('uses manual zero and fractional values only while a recipe is active', () => {
-    expect(solve([{ id: 'a', amount: 12, depth: 4 }], rational.zero)).toBe(0);
+    expect(solve([{ id: 'a', amount: 12, depth: 4 }], rational.zero)).toBeNaN();
     expect(
       solve([{ id: 'a', amount: 12, depth: 4 }], rational(3, 2)),
+    ).toBeNaN();
+    expect(
+      solve([{ id: 'a', amount: 12, depth: 1 }], rational(3, 2)),
     ).toBeCloseTo(1.5, 7);
     expect(solve([{ id: 'a', amount: 0, depth: 4 }], rational(3, 2))).toBe(0);
     expect(solve([{ id: 'a', amount: 0 }], rational(3, 2))).toBe(0);
@@ -202,9 +224,6 @@ describe('environment device layout', () => {
       1.5,
       7,
     );
-    expect(
-      solve([{ id: 'a', amount: 1e-9, depth: 4 }], rational(3, 2)),
-    ).toBeCloseTo(1.5, 7);
     expect(solve([{ id: 'a', amount: 0 }], rational(3, 2), -1)).toBe(0);
     expect(solve([{ id: 'a', amount: 0, depth: 4 }], rational(3, 2), -1)).toBe(
       0,
@@ -283,9 +302,9 @@ describe('environment device layout', () => {
       true,
     );
     const c = source('c');
-    values.set(a.variable, 24.8);
-    values.set(b.variable, 0.1);
-    values.set(c.variable, 0.1);
+    values.set(a.variable, 23);
+    values.set(b.variable, 1);
+    values.set(c.variable, 1);
     values.set(run, 3);
     expect(
       validateEnvironmentActivity(context, [a, b, c], { run }, valueOf),
@@ -300,6 +319,10 @@ describe('environment device layout', () => {
       validateEnvironmentActivity(context, [a, b, c], { run }, valueOf),
     ).toBe(false);
     values.set(run, 4);
+    expect(
+      validateEnvironmentActivity(context, [a, b, c], { run }, valueOf),
+    ).toBe(false);
+    values.set(a.variable, 26);
     expect(
       validateEnvironmentActivity(context, [a, b, c], { run }, valueOf),
     ).toBe(true);

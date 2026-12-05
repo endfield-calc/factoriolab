@@ -14,13 +14,18 @@ import { TestModule } from '~/tests/test-module';
 import { setInputs } from '~/tests/utils';
 
 import { calculateEndfieldRecipeCost, EndfieldRecipeCostInput } from './cost';
+import { createEndfieldState } from './model';
 
 describe('Endfield recipe costs', () => {
   const defaults = (): EndfieldRecipeCostInput => ({
     usage: rational(50),
     area: rational(25),
     recycling: false,
-    weights: { ...initialSettingsState.costs, recycling: rational(1000) },
+    weights: {
+      ...initialSettingsState.costs,
+      machine: rational.one,
+      recycling: rational(1000),
+    },
     electric: rational.one,
   });
 
@@ -110,6 +115,16 @@ describe('Endfield recipe costs', () => {
         area: rational(25),
       }),
     ).toEqual(input.weights.machine);
+  });
+
+  it('prices a machine with the current default machine and electric weights', () => {
+    expect(
+      calculateEndfieldRecipeCost({
+        ...defaults(),
+        weights: initialSettingsState.costs,
+        electric: createEndfieldState().electric,
+      }),
+    ).toEqual(rational(5250));
   });
 });
 

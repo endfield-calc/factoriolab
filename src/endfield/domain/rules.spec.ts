@@ -57,6 +57,34 @@ function total(
 }
 
 describe('Endfield model rules', () => {
+  it('requires whole formation positions for automatic and explicit recipes', () => {
+    const ordinary = variable('recipe', 'array', 'array');
+    const explicit = variable('objective', 'array-target', 'array');
+    const normal = variable('recipe', 'ordinary', 'ordinary');
+    const result = compileRules(
+      createEndfieldState(),
+      [ordinary, explicit, normal],
+      {
+        transferRecipeIds: new Set(),
+        isFormation: (id) => id === 'array',
+      },
+    );
+    expect(result.integers).toEqual([ordinary.ref, explicit.ref]);
+    expect(result.integers).not.toContain(normal.ref);
+
+    const elsewhere = compileRules(createEndfieldState(), [ordinary, normal], {
+      transferRecipeIds: new Set(),
+      isFormation: (id) => id === 'array',
+      availability: { recipeIds: new Set(['ordinary']), machineIds: new Set() },
+    });
+    const blocked = elsewhere.constraints.find(
+      (entry) => entry.id === 'ef:availability:recipe:array',
+    );
+    expect(blocked?.terms[0].ref).toEqual(ordinary.ref);
+    expect(blocked?.upper).toEqual(rational.zero);
+    expect(elsewhere.integers).not.toContain(normal.ref);
+  });
+
   it('counts actual machines for ordinary and explicit variables and keeps the exception fractional', () => {
     const initial = createEndfieldState();
     const state = {

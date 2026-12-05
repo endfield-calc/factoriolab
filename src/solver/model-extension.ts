@@ -39,6 +39,8 @@ export interface CalculationModelContext {
   >;
   /** Inputs whose displayed quantity must reflect the solved consumption. */
   readonly actualInputIds?: ReadonlySet<string>;
+  /** Machine-input objectives supply output directly, without a recipe column. */
+  readonly isAvailable?: (recipeId: string, machineId?: string) => boolean;
   /** Optional auxiliary devices whose operation consumes ordinary materials. */
   readonly environment?: EnvironmentModelContext;
   readonly compile: (variables: readonly CalculationVariable[]) => ModelRules;
@@ -344,6 +346,9 @@ export function validateModelSolution(
         !closeEnough(value, variable.ub, Math.abs(value))
       )
         throw new Error(`Solution violates upper bound: ${variable.name}`);
+      // Return a physical zero for tolerated roundoff at a nonnegative bound.
+      // The row and objective checks below use this same value.
+      if (variable.lb === 0 && value < 0) value = 0;
     }
     values.set(variable, value);
     cost += coefficient * value;

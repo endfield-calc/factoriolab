@@ -264,7 +264,7 @@ describe('EndfieldGuide', () => {
       expect(Object.keys(objectives.state()).length)
         .withContext(`example ${index + 1}`)
         .toBeGreaterThan(0);
-      expect(endfield.state().electric).toEqual(rational.one);
+      expect(endfield.state().electric).toEqual(rational(10));
       expect(settings.state().costs.unproduceable).toEqual(rational(100000000));
       expect(settings.state().costs.recycling).toEqual(rational.one);
     }

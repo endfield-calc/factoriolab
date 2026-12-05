@@ -1,11 +1,12 @@
 import { TestBed } from '@angular/core/testing';
-import { loadModule } from 'glpk-ts';
+import { loadModule, type MIP, Model, type Simplex } from 'glpk-ts';
 
 import rawData from '/public/data/aef/data.json';
 import rawHash from '/public/data/aef/hash.json';
 import rawTransfer from '/public/data/aef/transfer.json';
 import { ModData } from '~/data/schema/mod-data';
 import { endfieldAdjustmentProvider } from '~/endfield/adapters/calculation-extension';
+import { ovenId } from '~/endfield/domain/model';
 import { EndfieldTransferData } from '~/endfield/domain/transfer';
 import { EndfieldStore } from '~/endfield/state/endfield-store';
 import { rational } from '~/rational/rational';
@@ -119,28 +120,35 @@ describe('Endfield environment integration', () => {
     );
   });
 
-  it('honors manual zero, fractional count and resetting to auto', () => {
+  it('treats the manual count as an upper bound and charges the fixed count', () => {
     target(formation, 25);
     expect(objectives.matrixResult().environmentRuns?.[forge]).toEqual(
       rational(4),
     );
     endfield.setEnvironmentOverride(forge, rational.zero);
-    expect(objectives.matrixResult().environmentRuns?.[forge]).toEqual(
-      rational.zero,
-    );
+    expect(objectives.matrixResult().resultType).toBe('failed');
     endfield.setEnvironmentOverride(forge, rational(3, 2));
-    expect(objectives.matrixResult().environmentRuns?.[forge]).toEqual(
-      rational(3, 2),
-    );
+    expect(objectives.matrixResult().resultType).toBe('failed');
+    endfield.setEnvironmentOverride(forge, rational(9, 2));
+    const manual = objectives.matrixResult();
+    expect(manual.resultType).toBe('solved');
+    expect(manual.environmentRuns?.[forge]).toEqual(rational(9, 2));
+    const device = manual.steps.find((step) => step.recipeId === forge)!;
+    expect(
+      device
+        .recipe!.in['gas_xiranite']!.mul(device.machines!)
+        .div(device.recipe!.time)
+        .mul(rational(60)),
+    ).toEqual(rational(27));
     endfield.setEnvironmentOverride(forge, undefined);
     expect(objectives.matrixResult().environmentRuns?.[forge]).toEqual(
       rational(4),
     );
   });
 
-  it('preserves a manual device count and the exact 1e-9 machine target', () => {
+  it('rejects a fractional formation position without silently rounding it', () => {
     const tiny = rational(1n, 1000000000n);
-    endfield.setEnvironmentOverride(forge, rational(3, 2));
+    endfield.setEnvironmentOverride(forge, rational(5));
     objectives.set({
       1: {
         id: '1',
@@ -151,11 +159,326 @@ describe('Endfield environment integration', () => {
       },
     });
     const result = objectives.matrixResult();
-    expect(result.resultType).toBe('solved');
-    expect(result.environmentRuns?.[forge]).toEqual(rational(3, 2));
+    expect(result.resultType).toBe('failed');
+  });
+
+  it('keeps the exact demand when 24 positions suffice and rounds only when needed', () => {
+    settings.apply({
+      locationIds: new Set(['jinlong']),
+      excludedRecipeIds: new Set(
+        data.recipes
+          .filter(
+            (entry) =>
+              entry.flags?.includes('formation') && entry.id !== formation,
+          )
+          .map((entry) => entry.id),
+      ),
+    });
+    const demand = (rate: number): void => {
+      objectives.set({
+        1: {
+          id: '1',
+          targetId: 'copper_ming',
+          type: ObjectiveType.Output,
+          unit: ObjectiveUnit.Items,
+          value: rational(rate),
+        },
+      });
+    };
+    demand(144);
+    const exact = objectives.matrixResult();
+    expect(exact.resultType).toBe('solved');
     expect(
-      result.steps.find((step) => step.recipeObjectiveId === '1')?.machines,
-    ).toEqual(tiny);
+      exact.steps.find((step) => step.recipeId === formation)?.machines,
+    ).toEqual(rational(24));
+    expect(exact.environmentRuns?.[forge]).toEqual(rational(4));
+    expect(
+      objectives.steps().find((step) => step.itemId === 'copper_ming')
+        ?.surplus ?? rational.zero,
+    ).toEqual(rational.zero);
+
+    demand(145);
+    const rounded = objectives.matrixResult();
+    expect(rounded.resultType).toBe('solved');
+    expect(
+      rounded.steps.find((step) => step.recipeId === formation)?.machines,
+    ).toEqual(rational(25));
+    expect(
+      objectives
+        .steps()
+        .find((step) => step.itemId === 'copper_ming')
+        ?.surplus?.toNumber(),
+    ).toBeCloseTo(5, 9);
+
+    endfield.setEnvironmentOverride(forge, rational(3));
+    expect(objectives.matrixResult().resultType).toBe('failed');
+  });
+
+  it('lays out the shared copper plan and respects a manual furnace limit', () => {
+    settings.apply({ locationIds: new Set(['jinlong']) });
+    objectives.set({
+      1: {
+        id: '1',
+        targetId: 'magic_balancer_1-copper_enr',
+        type: ObjectiveType.Output,
+        unit: ObjectiveUnit.Machines,
+        value: rational(5, 2),
+      },
+      2: {
+        id: '2',
+        targetId: 'copper_hui_cmpt',
+        type: ObjectiveType.Output,
+        unit: ObjectiveUnit.Machines,
+        value: rational(3),
+      },
+      3: {
+        id: '3',
+        targetId: 'copper_ming_cmpt',
+        type: ObjectiveType.Output,
+        unit: ObjectiveUnit.Machines,
+        value: rational(2),
+      },
+    });
+    const automatic = objectives.matrixResult();
+    expect(automatic.resultType).toBe('solved');
+    expect(automatic.environmentRuns?.[forge]).toEqual(rational(7));
+    for (const step of automatic.steps.filter((entry) =>
+      entry.recipeId?.startsWith('formation_'),
+    ))
+      expect(step.machines?.isInteger()).toBeTrue();
+
+    endfield.setEnvironmentOverride(forge, rational(6));
+    expect(objectives.matrixResult().resultType).toBe('failed');
+    endfield.setEnvironmentOverride(forge, rational(8));
+    const manual = objectives.matrixResult();
+    expect(manual.resultType).toBe('solved');
+    expect(manual.environmentRuns?.[forge]).toEqual(rational(8));
+    const device = manual.steps.find((step) => step.recipeId === forge)!;
+    expect(
+      device
+        .recipe!.in['gas_xiranite']!.mul(device.machines!)
+        .div(device.recipe!.time)
+        .mul(rational(60)),
+    ).toEqual(rational(48));
+    endfield.setEnvironmentOverride(forge, undefined);
+    expect(objectives.matrixResult().environmentRuns?.[forge]).toEqual(
+      rational(7),
+    );
+
+    settings.apply({
+      locationIds: new Set(['tundra', 'jinlong']),
+      excludedItemIds: new Set(['carbon_mtl', 'originium_enr_powder']),
+    });
+    const shared = objectives.matrixResult();
+    expect(shared.resultType).toBe('solved');
+    expect(shared.environmentRuns?.[forge]).toEqual(rational(7));
+    for (const step of shared.steps.filter((entry) => entry.machines != null)) {
+      expect(step.machines!.gte(rational.zero))
+        .withContext(
+          `Negative machine count for ${step.recipeId ?? step.itemId ?? 'unknown'}`,
+        )
+        .toBeTrue();
+    }
+
+    let boundedRefinement = false;
+    let integerSolveFinished = false;
+    const intopt = Model.prototype.intopt;
+    spyOn(Model.prototype, 'intopt').and.callFake(function (
+      this: Model,
+      options?: MIP.Options,
+    ): MIP.ReturnCode {
+      const result = intopt.call(this, options);
+      integerSolveFinished = true;
+      return result;
+    });
+    const simplex = Model.prototype.simplex;
+    spyOn(Model.prototype, 'simplex').and.callFake(function (
+      this: Model,
+      options?: Simplex.Options,
+    ): Simplex.ReturnCode {
+      const integers = this.vars.filter((variable) =>
+        ['integer', 'binary'].includes(variable.type),
+      );
+      if (
+        integerSolveFinished &&
+        integers.length > 0 &&
+        integers.every(
+          (variable) => variable.lb != null && variable.lb === variable.ub,
+        ) &&
+        options?.limitTime != null &&
+        Number.isFinite(options.limitTime) &&
+        options.limitTime >= 0
+      )
+        boundedRefinement = true;
+      integerSolveFinished = false;
+      return simplex.call(this, options);
+    });
+    endfield.apply({
+      resourceLimits: {
+        enabled: true,
+        rates: {
+          originium_ore: rational.zero,
+          quartz_sand: rational.zero,
+          iron_ore: rational.zero,
+          copper_ore: rational(10),
+          gas_xiranite: rational(4, 5),
+          gas_inert: rational.zero,
+        },
+      },
+    });
+    const supplied = objectives.matrixResult();
+    expect(supplied.resultType).toBe('solved');
+    expect(supplied.environmentRuns?.[forge]).toEqual(rational(7));
+    const copper = supplied.steps.find(
+      (step) => step.recipeObjectiveId === 'ef:resource:copper_ore',
+    );
+    const gas = supplied.steps.find(
+      (step) => step.recipeObjectiveId === 'ef:resource:gas_xiranite',
+    );
+    expect(copper?.items?.toNumber()).toBeCloseTo(10, 9);
+    expect(gas?.items?.toNumber()).toBeCloseTo(4 / 5, 9);
+    expect(gas?.surplus?.toNumber()).toBeCloseTo(1 / 10, 9);
+    expect(boundedRefinement).toBeTrue();
+  });
+
+  it('does not apply a saved Wuling furnace target to the Valley IV calculation', () => {
+    endfield.setEnvironmentOverride(forge, rational(1));
+    settings.apply({ locationIds: new Set(['tundra']) });
+    objectives.set({
+      1: {
+        id: '1',
+        targetId: 'iron_nugget',
+        type: ObjectiveType.Output,
+        unit: ObjectiveUnit.Items,
+        value: rational(60),
+      },
+    });
+    const tundra = objectives.matrixResult();
+    expect(tundra.resultType).toBe('solved');
+    expect(tundra.environmentRuns?.[forge]).toBeUndefined();
+    expect(tundra.steps.some((step) => step.recipeId === forge)).toBeFalse();
+    expect(endfield.state().environmentOverrides[forge]).toEqual(rational.one);
+
+    settings.apply({ locationIds: new Set(['jinlong']) });
+    target(formation, 1);
+    expect(objectives.matrixResult().resultType).toBe('failed');
+    endfield.setEnvironmentOverride(forge, undefined);
+    expect(objectives.matrixResult().environmentRuns?.[forge]).toEqual(
+      rational(4),
+    );
+  });
+
+  it('limits liquid, gas and enabled gas-environment recipes to Wuling', () => {
+    const recipes = [
+      'liquid_water',
+      'gas_inert',
+      'gas_xiranite',
+      gasRecipe,
+      'xiranite_powder-carbon_mtl',
+      'activity_copper_poly_gas',
+    ];
+    endfield.apply({ activityModes: { limited_formula_2: 1790107200000 } });
+    settings.apply({ locationIds: new Set(['tundra']) });
+    for (const id of recipes) {
+      expect(settings.settings().availableRecipeIds.has(id))
+        .withContext(`Valley IV: ${id}`)
+        .toBeFalse();
+    }
+    settings.apply({ locationIds: new Set(['jinlong']) });
+    for (const id of recipes) {
+      expect(settings.settings().availableRecipeIds.has(id))
+        .withContext(`Wuling: ${id}`)
+        .toBeTrue();
+    }
+    settings.apply({ locationIds: new Set(['tundra']) });
+    for (const id of recipes) {
+      expect(settings.settings().availableRecipeIds.has(id))
+        .withContext(`Valley IV after switching back: ${id}`)
+        .toBeFalse();
+    }
+  });
+
+  it('keeps saved disperser and activity settings dormant outside Wuling', () => {
+    endfield.apply({ activityModes: { limited_formula_2: 1790107200000 } });
+    endfield.setEnvironmentOverride(inert, rational.one);
+    settings.apply({ locationIds: new Set(['tundra']) });
+    for (const id of [gasRecipe, 'activity_copper_poly_gas']) {
+      target(id, 1);
+      const unavailable = objectives.matrixResult();
+      expect(unavailable.resultType).withContext(id).toBe('failed');
+      expect(
+        unavailable.steps.some((step) => step.recipeId === inert),
+      ).toBeFalse();
+      expect(
+        unavailable.steps.some((step) => step.recipeId === id),
+      ).toBeFalse();
+    }
+    expect(endfield.state().environmentOverrides[inert]).toEqual(rational.one);
+
+    settings.apply({ locationIds: new Set(['jinlong']) });
+    for (const id of [gasRecipe, 'activity_copper_poly_gas']) {
+      target(id, 1);
+      const available = objectives.matrixResult();
+      expect(available.resultType).withContext(id).toBe('solved');
+      expect(available.environmentRuns?.[inert]).toEqual(rational.one);
+    }
+  });
+
+  it('does not let an explicit unavailable recipe input provide a Valley IV machine', () => {
+    settings.apply({ locationIds: new Set(['tundra']) });
+    endfield.setEnvironmentOverride(inert, rational.one);
+    const output = {
+      id: '2',
+      targetId: 'gas_copper_enr',
+      type: ObjectiveType.Output,
+      unit: ObjectiveUnit.Items,
+      value: rational(60),
+    };
+    objectives.set({ 2: output });
+    const baseline = objectives.matrixResult();
+    expect(baseline.resultType).toBe('solved');
+    objectives.set({
+      1: {
+        id: '1',
+        targetId: gasRecipe,
+        type: ObjectiveType.Input,
+        unit: ObjectiveUnit.Machines,
+        value: rational.one,
+      },
+      2: output,
+    });
+    const tundra = objectives.matrixResult();
+    expect(tundra.resultType).toBe('solved');
+    expect(tundra.cost).toEqual(baseline.cost);
+    expect(
+      tundra.steps.some((step) => step.recipeId === gasRecipe),
+    ).toBeFalse();
+    expect(tundra.steps.some((step) => step.recipeId === inert)).toBeFalse();
+
+    objectives.set({
+      1: {
+        id: '1',
+        targetId: 'gas_copper_enr',
+        type: ObjectiveType.Input,
+        unit: ObjectiveUnit.Items,
+        value: rational(60),
+      },
+      2: output,
+    });
+    expect(objectives.matrixResult().cost!.lt(baseline.cost!)).toBeTrue();
+
+    settings.apply({ locationIds: new Set(['jinlong']) });
+    objectives.set({
+      1: {
+        id: '1',
+        targetId: gasRecipe,
+        type: ObjectiveType.Input,
+        unit: ObjectiveUnit.Machines,
+        value: rational.one,
+      },
+      2: output,
+    });
+    expect(objectives.matrixResult().cost!.lt(baseline.cost!)).toBeTrue();
   });
 
   it('counts gas dispersers around the four-machine boundary', () => {
@@ -274,5 +597,92 @@ describe('Endfield environment integration', () => {
     expect(result.resultType).toBe('solved');
     expect(result.environmentRuns?.[forge]).toEqual(rational(4));
     expect(result.environmentRuns?.[inert]?.gt(rational.zero)).toBeTrue();
+  });
+  it('solves the shared copper component plan within a bounded integer search', () => {
+    settings.apply({
+      locationIds: new Set(['jinlong']),
+      excludedRecipeIds: new Set(['gas_xiranite_enr-gas_inert']),
+    });
+    endfield.apply({
+      resourceLimits: {
+        enabled: true,
+        rates: {
+          originium_ore: rational(10),
+          quartz_sand: rational.zero,
+          iron_ore: rational(2),
+          copper_ore: rational(10),
+          gas_xiranite: rational(17, 3),
+          gas_inert: rational(9),
+        },
+      },
+      machineLimits: { enabled: true, limits: { [ovenId]: rational(16) } },
+      transferEnabled: true,
+      transferSource: 'tundra',
+    });
+    objectives.set({
+      1: {
+        id: '1',
+        targetId: 'jinlong_coupon-xiranite_enr_powder',
+        type: ObjectiveType.Output,
+        unit: ObjectiveUnit.Machines,
+        value: rational(5),
+      },
+      2: {
+        id: '2',
+        targetId: 'jinlong_coupon-copper_enr2_cmpt',
+        type: ObjectiveType.Output,
+        unit: ObjectiveUnit.Machines,
+        value: rational(2),
+      },
+      3: {
+        id: '3',
+        targetId: 'magic_balancer_1-xiranite_enr_powder',
+        type: ObjectiveType.Output,
+        unit: ObjectiveUnit.Machines,
+        value: rational(5),
+      },
+      4: {
+        id: '4',
+        targetId: 'copper_xiranite_ming',
+        type: ObjectiveType.Output,
+        unit: ObjectiveUnit.Items,
+        value: rational(5),
+      },
+    });
+
+    // Preserve the legacy branching guard independently of CPU speed.
+    let nodeLimitReached = false;
+    const intopt = Model.prototype.intopt;
+    const search = spyOn(Model.prototype, 'intopt').and.callFake(function (
+      this: Model,
+      options?: MIP.Options,
+    ): MIP.ReturnCode {
+      return intopt.call(this, {
+        ...options,
+        callback: (tree) => {
+          options?.callback?.(tree);
+          if (tree.size.total > 5000) {
+            nodeLimitReached = true;
+            tree.terminate();
+          }
+        },
+      });
+    });
+    const result = objectives.matrixResult();
+    expect(search).toHaveBeenCalled();
+    expect(nodeLimitReached).toBeFalse();
+    expect(result.resultType).toBe('solved');
+    expect(result.cost?.toNumber()).toBeLessThan(130454.48);
+    expect(result.environmentRuns?.[forge]?.gt(rational.zero)).toBeTrue();
+    expect(result.environmentRuns?.[forge]?.lte(rational(9))).toBeTrue();
+    for (const step of result.steps.filter((entry) =>
+      entry.recipeId?.startsWith('formation_'),
+    ))
+      expect(step.machines?.isInteger()).toBeTrue();
+    expect(
+      result.steps
+        .find((step) => step.itemId === 'copper_xiranite_ming')
+        ?.items?.toNumber(),
+    ).toBeCloseTo(1 / 12, 9);
   });
 });

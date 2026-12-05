@@ -451,7 +451,10 @@ describe('Endfield calculation composition with the published aef data', () => {
         .calculationContext()
         .objectives.find((o) => o.id === resourceObjectiveId('originium_ore'))!;
       expect(ordinary.cost).toEqual(
-        settings.dataset().machineRecord['miner_2'].usage!.mul(electric),
+        settings
+          .dataset()
+          .machineRecord['miner_2'].usage!.mul(electric)
+          .mul(settings.settings().costs.machine),
       );
       expect(recipes.settings()['originium_ore'].machineId).toBe('miner_2');
       expect(recipes.settings()['originium_ore'].overclock).toEqual(
@@ -782,9 +785,7 @@ describe('Endfield calculation composition with the published aef data', () => {
     expect(adjusted.filter((id) => !environmentIds.has(id)).sort()).toEqual(
       [...settings.settings().availableRecipeIds].sort(),
     );
-    expect(adjusted.filter((id) => environmentIds.has(id)).sort()).toEqual(
-      [...environmentIds].sort(),
-    );
+    expect(adjusted.filter((id) => environmentIds.has(id))).toEqual([]);
   });
 
   it('isolates source edits and check state from ordinary objectives and settings', () => {

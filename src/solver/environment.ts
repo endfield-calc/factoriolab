@@ -3,6 +3,14 @@ import { Constraint, Model, Status, Variable } from 'glpk-ts';
 import { AdjustedRecipe, Recipe } from '~/data/schema/recipe';
 import { Rational, rational } from '~/rational/rational';
 
+import {
+  FormationGroup,
+  FormationLayout,
+  formationLayout,
+  formationOutputUnits,
+  FormationRates,
+} from './formation-layout';
+import { minimumFormationForges } from './formation-packing';
 import { GlpkReturnCode } from './glpk-result';
 import {
   addModelRow,
@@ -13,6 +21,8 @@ import {
 
 /** The application supplies device recipes and interprets the game's recipe metadata. */
 export interface EnvironmentModelContext {
+  /** The formation device available at this location, if any. */
+  readonly formationRunId?: string;
   readonly runs: Readonly<Record<string, AdjustedRecipe>>;
   readonly overrides: Readonly<Record<string, Rational>>;
   readonly fieldCapacity: number;
@@ -41,6 +51,8 @@ export function validateEnvironmentActivity(
     if (!demand) continue;
     const raw = valueOf(source.variable);
     if (!Number.isFinite(raw)) return false;
+    if (demand.formation && (!Number.isSafeInteger(raw) || raw < 0))
+      return false;
     const value = modelDecimal(Math.max(0, raw));
     if (demand.formation) {
       const groups =
@@ -68,35 +80,21 @@ export function validateEnvironmentActivity(
   const formationCount = (
     groups: Map<string, { projections: number; amount: Rational }>,
   ): number => {
-    const fields = new Map<number, number>();
-    for (const group of groups.values())
-      fields.set(
-        group.projections,
-        (fields.get(group.projections) ?? 0) +
-          ceiling(group.amount, context.fieldCapacity),
+    const fields = [0, 0, 0, 0];
+    for (const group of groups.values()) {
+      if (
+        !Number.isInteger(group.projections) ||
+        group.projections < 1 ||
+        group.projections > 4
+      )
+        return NaN;
+      fields[group.projections - 1] += ceiling(
+        group.amount,
+        context.fieldCapacity,
       );
-    let count = 0;
-    let ends = 0;
-    let multiEnds = 0;
-    const blockCount = (depth: number, length: number): number => {
-      let shared = 0;
-      let previous = 0;
-      for (let i = 1; i < length; i++) {
-        previous = Math.min(2, depth - previous);
-        shared += previous;
-      }
-      return depth * length - shared;
-    };
-    for (const [depth, total] of fields) {
-      const full = Math.floor(total / 4);
-      const remainder = total % 4;
-      count += full * blockCount(depth, 4) + blockCount(depth, remainder);
-      if (remainder === 1 || (remainder === 3 && depth <= 2)) {
-        ends++;
-        if (depth >= 2) multiEnds++;
-      }
     }
-    return count - Math.floor(ends / 2) - Math.floor(multiEnds / 2);
+    if (!fields.every(Number.isSafeInteger)) return NaN;
+    return minimumFormationForges(fields);
   };
   for (const [id, variable] of Object.entries(runs)) {
     const count = valueOf(variable);
@@ -110,6 +108,14 @@ export function validateEnvironmentActivity(
         ? [...formation.values()].some((group) => group.amount.nonzero())
         : false;
     let expected: number;
+    if (formation && override != null) {
+      const required = formationCount(formation);
+      if (
+        !Number.isSafeInteger(required) ||
+        required > override.floor().toNumber()
+      )
+        return false;
+    }
     if (override != null)
       expected = usage
         ? finiteNumber(override, `environment override ${id}`)
@@ -141,6 +147,13 @@ interface Bound {
   ub?: number;
 }
 export type EnvironmentChoice = Bound[][];
+export interface EnvironmentResult<T> {
+  returnCode: GlpkReturnCode;
+  status: Status;
+  selected?: T;
+  numericalUnresolved: boolean;
+  formationPreferencesComplete?: boolean;
+}
 /** Numeric activation threshold; GLPK's primal tolerance must be smaller. */
 export const ENVIRONMENT_TOLERANCE = 1e-12;
 const MANUAL_DEMAND_SCALE = 1e6;
@@ -155,16 +168,31 @@ export function solveEnvironmentCases<T extends { readonly cost: number }>(
   solve: () => [GlpkReturnCode, Status],
   capture: () => T | undefined,
   probeUnbounded?: () => [GlpkReturnCode, Status],
-): {
-  returnCode: GlpkReturnCode;
-  status: Status;
-  selected?: T;
-  numericalUnresolved: boolean;
-} {
+  layoutConflict?: () => EnvironmentChoice | undefined,
+  unboundedLayouts: (() => EnvironmentChoice)[] = [],
+): EnvironmentResult<T> {
+  const objective = model.vars.filter((variable) => variable.obj !== 0);
+  const scale = Math.max(
+    1,
+    ...objective.map((variable) => Math.abs(variable.obj)),
+  );
+  const integralObjective = objective.every(
+    (variable) =>
+      variable.type !== 'continuous' && Number.isInteger(variable.obj),
+  );
+  const cutoff =
+    layoutConflict && objective.length
+      ? model.addConstr({
+          coeffs: objective.map((variable) => [variable, variable.obj / scale]),
+        })
+      : undefined;
   let selected: T | undefined;
   let numericalUnresolved = false;
   let failure: [GlpkReturnCode, Status] = ['ok', 'no_feasible'];
   let unresolved: [GlpkReturnCode, Status] | undefined;
+  let rootBound: number | undefined;
+  let first = true;
+  const exactChoices: EnvironmentChoice[] = [];
   const satisfies = (bound: Bound): boolean => {
     const value = mip ? bound.row.valueMIP : bound.row.value;
     return (
@@ -172,20 +200,41 @@ export function solveEnvironmentCases<T extends { readonly cost: number }>(
       (bound.ub == null || value <= bound.ub + 1e-10)
     );
   };
-  const visit = (pending: EnvironmentChoice[]): void => {
+  const visit = (pending: EnvironmentChoice[], exactDepth = 0): void => {
+    if (selected != null && rootBound != null && selected.cost <= rootBound)
+      return;
+    const root = first;
+    first = false;
     const [code, status] = solve();
     let choice: EnvironmentChoice | undefined;
+    let nextExactDepth = exactDepth;
+    if (code === 'time_limit' || code === 'stopped') {
+      unresolved = [code, status];
+      return;
+    }
     if (code === 'ok' && status === 'optimal') {
       const cost = mip ? model.valueMIP : model.value;
+      if (root) rootBound = cost;
       if (selected != null && cost >= selected.cost) return;
-      choice = pending.find(
-        (alternatives) =>
-          !alternatives.some((bounds) => bounds.every(satisfies)),
-      );
+      choice =
+        pending.find(
+          (alternatives) =>
+            !alternatives.some((bounds) => bounds.every(satisfies)),
+        ) ?? layoutConflict?.();
       if (!choice) {
         const candidate = capture();
         if (candidate) {
           selected = candidate;
+          if (cutoff) {
+            const tolerance = Math.max(
+              1e-7,
+              Math.abs(candidate.cost) * Number.EPSILON * 16,
+            );
+            cutoff.ub =
+              (integralObjective
+                ? Math.round(candidate.cost) - 1
+                : candidate.cost + tolerance) / scale;
+          }
           return;
         }
         choice = pending[0];
@@ -194,11 +243,23 @@ export function solveEnvironmentCases<T extends { readonly cost: number }>(
           return;
         }
       }
-    } else if (status === 'no_feasible' || code === 'no_primal_feasible') {
+    } else if (
+      (code === 'ok' && status === 'no_feasible') ||
+      code === 'no_primal_feasible'
+    ) {
       failure = [code, status];
       return;
     } else {
       choice = pending[0];
+      if (
+        !choice &&
+        code === 'ok' &&
+        status === 'unbounded' &&
+        exactDepth < unboundedLayouts.length
+      ) {
+        choice = exactChoices[exactDepth] ??= unboundedLayouts[exactDepth]();
+        nextExactDepth++;
+      }
       if (!choice) {
         if (mip && code === 'ok' && status === 'unbounded' && probeUnbounded) {
           const feasible = probeUnbounded();
@@ -218,122 +279,43 @@ export function solveEnvironmentCases<T extends { readonly cost: number }>(
     }
     const rest = pending.filter((entry) => entry !== choice);
     for (const bounds of choice) {
-      for (const bound of bounds) bound.row.setBounds(bound.lb, bound.ub);
-      visit(rest);
-      for (const bound of bounds) bound.row.setBounds(undefined, undefined);
+      const previous = bounds.map(({ row }) => [row.lb, row.ub] as const);
+      let possible = true;
+      for (const { row, lb, ub } of bounds) {
+        const lower = lb == null ? row.lb : Math.max(row.lb ?? -Infinity, lb);
+        const upper = ub == null ? row.ub : Math.min(row.ub ?? Infinity, ub);
+        if (lower != null && upper != null && lower > upper) {
+          possible = false;
+          break;
+        }
+        row.setBounds(lower, upper);
+      }
+      if (possible) visit(rest, nextExactDepth);
+      bounds.forEach(({ row }, index) => {
+        row.setBounds(...previous[index]);
+      });
       if (unresolved) return;
     }
   };
-  visit(choices);
-  const [returnCode, status] =
-    unresolved ?? (selected ? ['ok', 'optimal'] : failure);
-  return {
-    returnCode,
-    status,
-    selected: unresolved ? undefined : selected,
-    numericalUnresolved,
-  };
+  try {
+    visit(choices);
+    const [returnCode, status] =
+      unresolved ?? (selected ? ['ok', 'optimal'] : failure);
+    return {
+      returnCode,
+      status,
+      selected: unresolved ? undefined : selected,
+      numericalUnresolved,
+    };
+  } finally {
+    if (cutoff) cutoff.ub = undefined;
+  }
 }
 
-type Terms = [Variable, number][];
-interface FormationGroup {
-  projections: number;
-  variables: Variable[];
-}
-
-/** Compact diagonal rows of at most four 5×5 fields, as in the previous calculator. */
-function formationLayout(
-  model: Model,
-  groups: Map<string, FormationGroup>,
-  rows: ModelRow[],
-  integers: Set<Variable>,
-  fieldCapacity: number,
-): Terms {
-  const fieldsByDepth = new Map<number, Terms>();
-  let serial = 0;
-  const integer = (name: string, binary = false): Variable => {
-    const variable = model.addVar({
-      name,
-      type: binary ? 'binary' : 'integer',
-      lb: 0,
-    });
-    integers.add(variable);
-    return variable;
-  };
-  for (const [id, group] of groups) {
-    const field = integer(`environment-field-${id}`);
-    addModelRow(
-      model,
-      {
-        name: `environment-field-count-${id}`,
-        coeffs: [
-          [field, fieldCapacity],
-          ...group.variables.map<[Variable, number]>((v) => [v, -1]),
-        ],
-        lb: 0,
-        ub: fieldCapacity - LAYOUT_BOUNDARY_TOLERANCE,
-      },
-      rows,
-    );
-    const fields = fieldsByDepth.get(group.projections) ?? [];
-    fields.push([field, 1]);
-    fieldsByDepth.set(group.projections, fields);
-  }
-  const forges: Terms = [];
-  const ends: Terms = [];
-  const multiEnds: Terms = [];
-  for (const [depth, fields] of fieldsByDepth) {
-    const count: Terms = [...fields];
-    const remainder: Terms = [];
-    for (const length of [1, 2, 3, 4]) {
-      const block = integer(`environment-block-${depth}-${length}`, length < 4);
-      count.push([block, -length]);
-      if (length < 4) remainder.push([block, 1]);
-      let shared = 0;
-      let previous = 0;
-      for (let i = 1; i < length; i++) {
-        previous = Math.min(2, depth - previous);
-        shared += previous;
-      }
-      forges.push([block, depth * length - shared]);
-      if (length === 1 || (length === 3 && depth <= 2)) {
-        ends.push([block, 1]);
-        if (depth >= 2) multiEnds.push([block, 1]);
-      }
-    }
-    addModelRow(
-      model,
-      { name: `environment-block-count-${depth}`, coeffs: count, lb: 0, ub: 0 },
-      rows,
-    );
-    addModelRow(
-      model,
-      {
-        name: `environment-block-remainder-${depth}`,
-        coeffs: remainder,
-        ub: 1,
-      },
-      rows,
-    );
-  }
-  function shareEnds(terms: Terms): void {
-    const pair = integer(`environment-pairs-${serial++}`);
-    addModelRow(
-      model,
-      {
-        name: `environment-pair-count-${serial}`,
-        coeffs: [...terms, [pair, -2]],
-        lb: 0,
-        ub: 1,
-      },
-      rows,
-    );
-    forges.push([pair, -1]);
-  }
-  if (fieldsByDepth.size > 1) shareEnds(ends);
-  if ([...fieldsByDepth.keys()].filter((depth) => depth >= 2).length > 1)
-    shareEnds(multiEnds);
-  return forges;
+interface FormationRun {
+  groups: Map<string, FormationGroup>;
+  inputs: FormationRates;
+  outputs: FormationRates;
 }
 
 /** Add automatic layouts and manual, conditional device counts to the same material model. */
@@ -344,9 +326,10 @@ export function addEnvironmentLayout(
   runs: Readonly<Record<string, Variable>>,
   rows: ModelRow[],
   integers: Set<Variable>,
+  layouts: FormationLayout[] = [],
 ): EnvironmentChoice[] {
   const gas = new Map<string, Map<string, Variable[]>>();
-  const formations = new Map<string, Map<string, FormationGroup>>();
+  const formations = new Map<string, FormationRun>();
   const choices: EnvironmentChoice[] = [];
   for (const { recipe, variable } of sources) {
     const demand = context.demand(recipe);
@@ -354,17 +337,42 @@ export function addEnvironmentLayout(
     if (!runs[demand.runId])
       throw new Error(`Missing environment run: ${demand.runId}`);
     if (demand.formation) {
-      const groups =
-        formations.get(demand.runId) ?? new Map<string, FormationGroup>();
-      const group = groups.get(demand.formation.id) ?? {
+      // Each array recipe counts whole occupied projection positions.
+      variable.type = 'integer';
+      integers.add(variable);
+      const formation: FormationRun = formations.get(demand.runId) ?? {
+        groups: new Map(),
+        inputs: new Map(),
+        outputs: new Map(),
+      };
+      const group = formation.groups.get(demand.formation.id) ?? {
         projections: demand.formation.projections,
         variables: [],
       };
       if (group.projections !== demand.formation.projections)
         throw new Error(`Inconsistent formation: ${demand.formation.id}`);
       group.variables.push(variable);
-      groups.set(demand.formation.id, group);
-      formations.set(demand.runId, groups);
+      formation.groups.set(demand.formation.id, group);
+      const adjusted = recipe as Partial<AdjustedRecipe>;
+      const netProducts: string[] = [];
+      for (const [itemId, rate] of Object.entries(adjusted.output ?? {})) {
+        if (rate.isZero()) continue;
+        const produces = rate.gt(rational.zero);
+        const side = produces ? formation.outputs : formation.inputs;
+        const terms = side.get(itemId) ?? [];
+        terms.push([variable, rate.abs()]);
+        side.set(itemId, terms);
+        if (produces) netProducts.push(itemId);
+      }
+      // Failed conversions return feedstock. Only a distinct net product owns these slots.
+      if (netProducts.length === 1) {
+        const [itemId] = netProducts;
+        const products = (group.products ??= new Map<string, Variable[]>());
+        const slots = products.get(itemId) ?? [];
+        slots.push(variable);
+        products.set(itemId, slots);
+      }
+      formations.set(demand.runId, formation);
     } else {
       const groups = gas.get(demand.runId) ?? new Map<string, Variable[]>();
       const group = groups.get(recipe.id) ?? [];
@@ -438,33 +446,105 @@ export function addEnvironmentLayout(
       rows,
     );
   }
-  for (const [id, groups] of formations) {
+  for (const [id, { groups, inputs, outputs }] of formations) {
     const override = context.overrides[id];
-    if (override != null) {
-      whenUsed(
-        id,
-        [...groups.values()].flatMap((group) => group.variables),
-        override,
+    const run = runs[id];
+    const physical =
+      override == null
+        ? run
+        : model.addVar({
+            name: `formation-physical-${id}`,
+            type: 'integer',
+            lb: 0,
+            ub: finiteNumber(override.floor(), `formation capacity ${id}`),
+          });
+    physical.type = 'integer';
+    integers.add(physical);
+    const auxiliaries: Variable[] = [];
+    for (const [itemId, rates] of outputs) {
+      if (rates.length < 2) continue;
+      const units = formationOutputUnits(rates);
+      if (!units) continue;
+      const total = model.addVar({
+        name: `formation-output-${itemId}`,
+        type: 'integer',
+        lb: 0,
+      });
+      integers.add(total);
+      auxiliaries.push(total);
+      addModelRow(
+        model,
+        {
+          name: `formation-output-total-${itemId}`,
+          coeffs: [...units, [total, -1]],
+          lb: 0,
+          ub: 0,
+        },
+        rows,
       );
-      continue;
     }
     const layout = formationLayout(
       model,
       groups,
+      physical,
       rows,
       integers,
       context.fieldCapacity,
+      outputs,
+      auxiliaries,
     );
-    addModelRow(
-      model,
-      {
-        name: `environment-forges-${id}`,
-        coeffs: [...layout, [runs[id], -1]],
+    layout.inputs = inputs;
+    layouts.push(layout);
+    choices.push(...layout.choices);
+    if (override?.gt(rational.zero)) {
+      const active = model.addVar({
+        name: `formation-active-${id}`,
+        type: 'binary',
         lb: 0,
-        ub: 0,
-      },
-      rows,
-    );
+        ub: 1,
+      });
+      integers.add(active);
+      auxiliaries.push(active);
+      const cap = finiteNumber(override.floor(), `formation capacity ${id}`);
+      const count = finiteNumber(override, `formation override ${id}`);
+      addModelRow(
+        model,
+        {
+          name: `formation-active-min-${id}`,
+          coeffs: [
+            [physical, 1],
+            [active, -1],
+          ],
+          lb: 0,
+        },
+        rows,
+      );
+      addModelRow(
+        model,
+        {
+          name: `formation-active-cap-${id}`,
+          coeffs: [
+            [physical, 1],
+            [active, -cap],
+          ],
+          ub: 0,
+        },
+        rows,
+      );
+      addModelRow(
+        model,
+        {
+          name: `formation-active-run-${id}`,
+          coeffs: [
+            [run, 1],
+            [active, -count],
+          ],
+          lb: 0,
+          ub: 0,
+        },
+        rows,
+      );
+    }
   }
   return choices;
 }

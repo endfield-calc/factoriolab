@@ -77,7 +77,7 @@ export class BaseCalculation {
         const data = addEndfieldEnvironmentRecipes(
           this.adjustment.adjustDataset(recipeSettings, items, settings, raw),
           catalog.environment,
-          settings.costs,
+          settings,
           this.endfield.electric(),
         );
         const domain = catalog.domains.find((d) => d.locationId === id);

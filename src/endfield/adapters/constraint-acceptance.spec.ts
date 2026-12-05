@@ -548,7 +548,7 @@ describe('Remaining Endfield physical constraint acceptance with aef and GLPK', 
       ).not.toContain(id);
     });
 
-    it(`keeps fractional affected positions for the combined array with ${algorithm}`, () => {
+    it(`rounds combined array positions up to meet item demand with ${algorithm}`, () => {
       preferences.apply({ glpkAlgorithm: algorithm });
       const id = 'formation_magic_heng_item_copper_enr_heng_2';
       const product = 'copper_enr_heng';
@@ -563,7 +563,7 @@ describe('Remaining Endfield physical constraint acceptance with aef and GLPK', 
       objectives.set({ 1: objective('1', product, 6, ObjectiveUnit.Items) });
       const solved = result();
       expect(solved.resultType).toBe('solved');
-      close(count(solved.steps, id), 1.25);
+      close(count(solved.steps, id), 2);
     });
 
     it(`uses the actual reactor outputs together with ${algorithm}`, () => {

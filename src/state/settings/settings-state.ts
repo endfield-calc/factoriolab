@@ -57,7 +57,7 @@ export const initialSettingsState: SettingsState = {
   proliferatorSprayId: '',
   costs: {
     factor: rational(1),
-    machine: rational(1),
+    machine: rational(10),
     footprint: rational(1),
     unproduceable: rational(100000000n),
     excluded: rational.zero,

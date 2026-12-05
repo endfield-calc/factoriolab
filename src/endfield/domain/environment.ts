@@ -9,8 +9,8 @@ import {
   EnvironmentDemand,
   EnvironmentModelContext,
 } from '~/solver/environment';
-import { CostSettings } from '~/state/settings/cost-settings';
 import { AdjustedDataset } from '~/state/settings/dataset';
+import { Settings } from '~/state/settings/settings';
 
 import { calculateEndfieldRecipeCost } from './cost';
 import { EndfieldData } from './game-data';
@@ -19,14 +19,21 @@ import { EndfieldData } from './game-data';
 export function addEndfieldEnvironmentRecipes(
   data: AdjustedDataset,
   metadata: EndfieldData['environment'],
-  costs: CostSettings,
+  settings: Pick<Settings, 'availableRecipeIds' | 'costs'>,
   electric: Rational,
 ): AdjustedDataset {
   if (!metadata) return data;
   const recipeRecord = { ...data.recipeRecord };
   const adjustedRecipe = { ...data.adjustedRecipe };
   const recipeIcons = { ...data.iconRecord.recipe };
+  const available = [...settings.availableRecipeIds].map(
+    (id) => data.recipeRecord[id],
+  );
+  const formation = available.some((recipe) => recipe?.flags.has('formation'));
+  const gases = new Set(available.map((recipe) => recipe?.gasEnv));
   for (const run of metadata.runs) {
+    // Use the same available routes as the solver, including regional and activity limits.
+    if (run.gasEnv == null ? !formation : !gases.has(run.gasEnv)) continue;
     const machine = data.itemRecord[run.machineId];
     const gas = data.itemRecord[run.gasItemId];
     if (!machine || !gas || !data.machineRecord[run.machineId])
@@ -52,7 +59,7 @@ export function addEndfieldEnvironmentRecipes(
             ? undefined
             : rational(selectedMachine.size[0] * selectedMachine.size[1]),
         recycling: false,
-        weights: costs,
+        weights: settings.costs,
         electric,
       }),
       effects: {
@@ -83,6 +90,7 @@ export function createEndfieldEnvironment(
   data: AdjustedDataset,
   metadata: EndfieldData['environment'],
   overrides: Readonly<Record<string, Rational>>,
+  availableRecipeIds: ReadonlySet<string>,
 ): EnvironmentModelContext | undefined {
   if (!metadata) return undefined;
   const runs: Record<string, AdjustedRecipe> = {};
@@ -90,7 +98,7 @@ export function createEndfieldEnvironment(
   let forge: string | undefined;
   for (const run of metadata.runs) {
     const recipe = data.adjustedRecipe[run.id];
-    if (!recipe) throw new Error(`Missing environment recipe: ${run.id}`);
+    if (!recipe) continue;
     runs[run.id] = recipe;
     if (run.gasEnv != null) gases.set(run.gasEnv, run.id);
     else if (forge != null)
@@ -104,9 +112,11 @@ export function createEndfieldEnvironment(
     throw new Error('Unsupported environment field geometry');
   return {
     runs,
+    formationRunId: forge,
     overrides,
     fieldCapacity,
     demand: (recipe: Recipe): EnvironmentDemand | undefined => {
+      if (!availableRecipeIds.has(recipe.id)) return;
       if (recipe.gasEnv != null) {
         const runId = gases.get(recipe.gasEnv);
         if (!runId)

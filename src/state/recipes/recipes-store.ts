@@ -59,7 +59,7 @@ export class RecipesStore extends RecordStore<RecipeState> {
       data: addEndfieldEnvironmentRecipes(
         transfer.data,
         this.settingsStore.endfieldData()?.environment,
-        settings.costs,
+        settings,
         this.endfieldStore.electric(),
       ),
     };

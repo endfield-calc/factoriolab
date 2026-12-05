@@ -142,7 +142,7 @@ describe('SimplexService', () => {
         [
           {
             id: '0',
-            targetId: RecipeId.AdvancedCircuit,
+            targetId: ItemId.Coal,
             value: rational.one,
             unit: ObjectiveUnit.Items,
             type: ObjectiveType.Maximize,
@@ -816,7 +816,7 @@ describe('SimplexService', () => {
 
     it('includes environment devices needed by a device fuel supply chain', () => {
       const formation = recipe('formation_magic_ming_item_xiranite_ming_1');
-      const furnaceProduct = recipe('xiranite_powder-carbon_enr');
+      const furnaceProduct = recipe('xiranite_powder-carbon_mtl');
       const inertGas = recipe('gas_inert');
       const xiraniteGas = recipe('gas_xiranite');
       const support = [

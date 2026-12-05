@@ -1191,6 +1191,7 @@ describe('RecipeService', () => {
         {
           ...Mocks.costs,
           factor: rational(2n),
+          machine: rational.one,
           electric: rational.zero,
         },
         Mocks.adjustedDataset,

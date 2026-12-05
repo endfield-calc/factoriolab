@@ -73,6 +73,10 @@ describe('Endfield environment data', () => {
     );
     expect(demands.filter((d) => d && !d.formation).length).toBe(4);
     expect(demands.filter((d) => d?.formation).length).toBe(20);
+    for (const demand of demands) {
+      if (demand?.formation)
+        expect(base.machineEntities[demand.formation.id].size).toEqual([1, 1]);
+    }
     expect(environmentDemand(base.recipeEntities['gas_inert'])).toBeUndefined();
     expect(new Set(environmentRunIds)).toEqual(new Set([
       'environment_run_vaporizer_1_gas_inert',

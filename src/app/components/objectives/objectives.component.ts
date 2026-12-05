@@ -18,6 +18,7 @@ import { combineLatest, EMPTY, first, map, Observable } from 'rxjs';
 
 import { DropdownTranslateDirective } from '~/directives/dropdown-translate.directive';
 import { NoDragDirective } from '~/directives/no-drag.directive';
+import { environmentSplitFurnace } from '~/helpers/environment-runs';
 import { AdjustedDataset } from '~/models/dataset';
 import { displayRateOptions } from '~/models/enum/display-rate';
 import { MaximizeType } from '~/models/enum/maximize-type';
@@ -73,6 +74,7 @@ import { TooltipComponent } from '../tooltip/tooltip.component';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ObjectivesComponent {
+  readonly splitFurnace = environmentSplitFurnace;
   contentSvc = inject(ContentService);
   itemsSvc = inject(ItemsService);
   objectivesSvc = inject(ObjectivesService);

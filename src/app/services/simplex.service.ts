@@ -18,8 +18,10 @@ import {
   EnvironmentChoice,
   solveEnvironmentCases,
 } from '~/helpers/environment-cases';
-import { environmentDemand } from '~/helpers/environment-runs';
+import { environmentDemand, environmentSplitFurnace } from '~/helpers/environment-runs';
 import { addEnvironmentLayout, environmentTolerance } from '~/helpers/environment-layout';
+import { FormationLayout } from '~/helpers/formation-layout';
+import { formationOutputUnits, optimizeFormation } from '~/helpers/formation-objectives';
 import { AdjustedRecipe, Recipe } from '~/models/data/recipe';
 import { AdjustedDataset } from '~/models/dataset';
 import { MaximizeType } from '~/models/enum/maximize-type';
@@ -32,7 +34,7 @@ import {
   ObjectiveState,
   RecipeObjective,
 } from '~/models/objective';
-import { gcd, Rational, rational } from '~/models/rational';
+import { Rational, rational } from '~/models/rational';
 import {
   CostKey,
   CostSettings,
@@ -63,17 +65,8 @@ function addFormationOutputTotal(
 ): void {
   if (sources.length < 2) return;
 
-  // The common output unit is the GCD of numerators over the LCM of denominators.
-  const unit = sources
-    .map(([, rate]) => rate)
-    .reduce((a, b) => new Rational(gcd(a.p, b.p), (a.q / gcd(a.q, b.q)) * b.q));
-  const coeffs: [Variable, number][] = [];
-  for (const [variable, rate] of sources) {
-    const weight = rate.div(unit).p;
-    // Omit this redundant row when custom rates would give it large coefficients.
-    if (weight > 1000n) return;
-    coeffs.push([variable, Number(weight)]);
-  }
+  const coeffs = formationOutputUnits(sources);
+  if (!coeffs) return;
   const total = model.addVar({ type: 'integer', lb: 0 });
   model.addConstr({ coeffs: [...coeffs, [total, -1]], lb: 0, ub: 0 });
 }
@@ -122,6 +115,7 @@ export interface MatrixState {
 
 export interface MatrixSolution {
   resultType: SimplexResultType;
+  formationPreferencesComplete?: boolean;
   /** GLPK simplex return code */
   returnCode?: Simplex.ReturnCode | MIP.ReturnCode;
   /** GLPK model simplex status */
@@ -152,6 +146,7 @@ export interface MatrixSolution {
 
 export interface GlpkResult {
   surplus: Entities<Rational>;
+  formationPreferencesComplete?: boolean;
   recipes: Entities<Rational>;
   unproduceable: Entities<Rational>;
   excluded: Entities<Rational>;
@@ -251,6 +246,9 @@ export class SimplexService {
     const result: MatrixResult = {
       steps: state.steps,
       resultType: solution.resultType,
+      ...(solution.formationPreferencesComplete == null
+        ? {}
+        : { formationPreferencesComplete: solution.formationPreferencesComplete }),
       returnCode: solution.returnCode,
       simplexStatus: solution.simplexStatus,
       unboundedRecipeId: solution.unboundedRecipeId,
@@ -277,7 +275,10 @@ export class SimplexService {
       }
       result.environmentRuns = Object.fromEntries(
         state.environmentRunIds
-          .filter((id) => active.has(id))
+          .filter((id) =>
+            active.has(id) ||
+            (id === environmentSplitFurnace && state.environmentOverrides?.[id] != null),
+          )
           .map((id) => [
             id,
             solution.resultType === SimplexResultType.Solved
@@ -568,6 +569,9 @@ export class SimplexService {
 
     return {
       resultType: SimplexResultType.Solved,
+      ...(glpkResult.formationPreferencesComplete == null
+        ? {}
+        : { formationPreferencesComplete: glpkResult.formationPreferencesComplete }),
       surplus,
       recipes,
       unproduceable,
@@ -643,6 +647,7 @@ export class SimplexService {
     // Variable for maximization ratio
     let hasIntegerConstraints = false;
     const environmentChoices: EnvironmentChoice[] = [];
+    let formationLayout: FormationLayout | undefined;
     const config: VariableProperties = {
       obj: state.costs.maximize.toNumber(),
       lb: 0,
@@ -763,6 +768,7 @@ export class SimplexService {
       const layout = addEnvironmentLayout(m, sources, recipeVarEntities, state.environmentOverrides);
       environmentChoices.push(...layout.choices);
       hasIntegerConstraints ||= layout.integer;
+      formationLayout = layout.formation;
     }
 
     // ===== 硬编码机器数量上限与整数约束 =====
@@ -873,6 +879,7 @@ export class SimplexService {
 
     // Add net output and input item constraints to model
     const recipeObjectiveOutput: Entities<Entities<Rational>> = {};
+    const formationOutputsByItem: Entities<[Variable, Rational][]> = {};
     for (const itemId of itemIds) {
       const values = state.itemValues[itemId];
       const netCoeffs: [Variable, number][] = [];
@@ -930,6 +937,8 @@ export class SimplexService {
       }
 
       addFormationOutputTotal(m, formationOutputs);
+      if (formationOutputs.length)
+        formationOutputsByItem[itemId] = formationOutputs;
 
       // Add unproduceable coeff
       if (state.unproduceableIds.has(itemId)) {
@@ -997,7 +1006,31 @@ export class SimplexService {
 
     // Run GLPK simplex
     const start = Date.now();
-    const picked = environmentChoices.length
+    const picked = formationLayout
+      ? optimizeFormation({
+          model: m,
+          layout: formationLayout,
+          choices: environmentChoices,
+          solve: (limitTime) =>
+            this.glpkSimplex(m, hasIntegerConstraints, true, true, limitTime),
+          outputs: formationOutputsByItem,
+          routes: [
+            ...recipeIds
+              .filter((id) =>
+                !state.recipes[id].flags.has('formation') &&
+                !state.environmentRunIds?.includes(id) &&
+                recipeVarEntities[id].type !== 'continuous',
+              )
+              .map((id) => recipeVarEntities[id]),
+            ...state.recipeObjectives
+              .filter((objective) =>
+                !objective.recipe.flags.has('formation') &&
+                recipeObjectiveVarEntities[objective.id].type !== 'continuous',
+              )
+              .map((objective) => recipeObjectiveVarEntities[objective.id]),
+          ],
+        })
+      : environmentChoices.length
       ? solveEnvironmentCases(
           m,
           environmentChoices,
@@ -1119,6 +1152,9 @@ export class SimplexService {
     return {
       returnCode,
       status,
+      ...(picked?.formationPreferencesComplete == null
+        ? {}
+        : { formationPreferencesComplete: picked.formationPreferencesComplete }),
       time,
       surplus,
       unproduceable,
@@ -1134,19 +1170,33 @@ export class SimplexService {
     model: Model,
     useIntopt = false,
     environmentConstraints = false,
+    strictObjective = false,
+    limitTime?: number,
   ): [Simplex.ReturnCode | MIP.ReturnCode, Status] {
+    const deadline = limitTime == null ? Infinity : performance.now() + limitTime;
+    const remaining = (): number | undefined =>
+      Number.isFinite(deadline) ? Math.max(1, Math.ceil(deadline - performance.now())) : undefined;
     let returnCode: Simplex.ReturnCode | MIP.ReturnCode =
-      model.simplex(simplexConfig);
+      model.simplex({ ...simplexConfig, ...(limitTime == null ? {} : { limitTime }) });
     if (useIntopt && returnCode === 'ok') {
+      if (performance.now() >= deadline) return ['time_limit', model.status];
       if (environmentConstraints && model.status === 'unbounded') {
         // An unbounded relaxation can still have no integer-feasible solution.
         const coefficients = model.vars.map((variable) => variable.obj);
         try {
           model.vars.forEach((variable) => (variable.obj = 0));
-          const feasibilityCode = model.simplex(simplexConfig);
+          const feasibilityCode = model.simplex({
+            ...simplexConfig,
+            ...(limitTime == null ? {} : { limitTime: remaining() }),
+          });
           if (feasibilityCode !== 'ok' || (model.status as Status) !== 'optimal')
             return [feasibilityCode, model.status];
-          const mipCode = model.intopt({ tolInt: 1e-9 });
+          if (performance.now() >= deadline) return ['time_limit', model.status];
+          const mipCode = model.intopt({
+            tolInt: 1e-9,
+            ...(strictObjective ? { tolObj: 1e-15 } : {}),
+            ...(limitTime == null ? {} : { limitTime: remaining() }),
+          });
           const mipStatus = model.statusMIP;
           if (mipCode === 'ok' && mipStatus === 'optimal')
             return [returnCode, 'unbounded'];
@@ -1158,7 +1208,13 @@ export class SimplexService {
       if (environmentConstraints && model.status !== 'optimal')
         return [returnCode, model.status];
       returnCode = model.intopt(
-        environmentConstraints ? { tolInt: 1e-9 } : undefined,
+        environmentConstraints
+          ? {
+              tolInt: 1e-9,
+              ...(strictObjective ? { tolObj: 1e-15 } : {}),
+              ...(limitTime == null ? {} : { limitTime: remaining() }),
+            }
+          : undefined,
       );
       return [returnCode, model.statusMIP];
     }

@@ -20,4 +20,6 @@ export interface MatrixResult {
   cost?: Rational;
   /** Automatically calculated and manually fixed environment device counts. */
   environmentRuns?: Record<string, Rational>;
+  /** False when a minimum-cost layout was found and a tie-break could not be certified. */
+  formationPreferencesComplete?: boolean;
 }

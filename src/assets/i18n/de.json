@@ -275,6 +275,8 @@
     "surplusMachinesOutputTooltip": "Wenn aktiviert, wird der Output von Maschinenzielen als Überschuss anstatt als benötigte Items betrachtet."
   },
   "objectives": {
+    "formationLayoutTie": "Dieser Aufbau erreicht die niedrigsten Gesamtkosten. Ein gleich teurer Aufbau könnte weniger Öfen benötigen oder die Projektionsflächen gleichmäßiger füllen.",
+    "formationLayout": "Jede 5×5-Projektionsfläche fasst bis zu 25 Plätze derselben Formation und Stufe. Die eingegebene Ofenzahl begrenzt den Aufbau. Bei aktiven Formationen zählen die Gerätekosten und der Gasverbrauch aller eingegebenen Öfen.",
     "environmentLayout": "Bei minimaler Zufuhr verbraucht jedes Gerät 6 Einheiten Gas pro Minute. Die geschätzte Anzahl hängt vom Aufbau ab. Gib die tatsächliche Anzahl ein.",
     "environmentMachines": "Maschinen",
     "environmentAuto": "Automatisch",

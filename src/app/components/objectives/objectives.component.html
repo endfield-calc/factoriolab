@@ -156,6 +156,12 @@
       @if (environmentRuns.length) {
         <div class="environment-objectives mt-2">
           <p class="mb-2">{{ 'objectives.environmentLayout' | translate }}</p>
+          @if (result().environmentRuns?.[splitFurnace] != null) {
+            <p class="mb-2">{{ 'objectives.formationLayout' | translate }}</p>
+          }
+          @if (result().formationPreferencesComplete === false) {
+            <p class="mb-2" role="status">{{ 'objectives.formationLayoutTie' | translate }}</p>
+          }
           @for (run of environmentRuns; track run.id) {
             <div class="p-inputgroup mb-1">
               <span class="p-inputgroup-addon environment-name">

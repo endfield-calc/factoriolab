@@ -347,6 +347,8 @@
     "recipeProductivityTooltip": "点击设置科技加成对应的配方产能加成"
   },
   "objectives": {
+    "formationLayoutTie": "已找到总成本最低的可行排布。同成本下可能还有炉数更少或阵列更整齐的排布。",
+    "formationLayout": "每块 5×5 投影区最多容纳 25 个同种同阶的阵列位。手填炉数是布局上限，使用阵列时按所填台数计算设备成本和耗气。",
     "environmentLayout": "每台按节约供气量 6 单位/分钟计算。自动台数受布局影响，建议按实际布置填写。",
     "environmentMachines": "台",
     "environmentAuto": "自动",

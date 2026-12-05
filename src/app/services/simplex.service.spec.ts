@@ -3,6 +3,8 @@ import { MIP, Model } from 'glpk-ts';
 import { of } from 'rxjs';
 
 import { environmentSplitFurnace } from '~/helpers/environment-runs';
+import { formationLayout } from '~/helpers/formation-layout';
+import { optimizeFormation } from '~/helpers/formation-objectives';
 import { ModData } from '~/models/data/mod-data';
 import { ModHash } from '~/models/data/mod-hash';
 import {
@@ -465,6 +467,50 @@ describe('SimplexService', () => {
   describe('environment support devices', () => {
     const inertRun = 'environment_run_vaporizer_1_gas_inert';
 
+    for (const [fixedCost, delta] of [[0, 1e-8], [1e6, 1e-4]] as const) {
+      it(`preserves the cheaper formation at cost ${fixedCost} with difference ${delta}`, () => {
+        const model = new Model({ sense: 'min' });
+        const fixed = model.addVar({ lb: 1, ub: 1, obj: fixedCost });
+        const cheap = model.addVar({ lb: 0, type: 'integer', obj: 1 });
+        const costly = model.addVar({ lb: 0, type: 'integer', obj: 1 + delta });
+        const forge = model.addVar({ lb: 1, ub: 1, type: 'integer' });
+        const field = model.addVar({ lb: 1, ub: 1, type: 'integer' });
+        model.addConstr({ coeffs: [[cheap, 2], [costly, 1]], lb: 1 });
+
+        const result = optimizeFormation({
+          model,
+          layout: {
+            forges: forge,
+            fields: [field],
+            choices: [],
+            conflict() { return undefined; },
+            preferences() { return []; },
+          },
+          choices: [],
+          outputs: { product: [[cheap, rational(2)], [costly, rational.one]] },
+          routes: [],
+          solve() {
+            const code = model.simplex({ msgLevel: 'off' });
+            if (code !== 'ok' || model.status !== 'optimal')
+              return [code, model.status];
+            const mip = model.intopt({ msgLevel: 'off', tolInt: 1e-9, tolObj: 1e-15 });
+            return [mip, model.statusMIP];
+          },
+        });
+
+        expect(result.returnCode).toBe('ok');
+        expect(result.status).toBe('optimal');
+        const values = result.values ?? [];
+        expect(values[cheap.id - 1]).toBe(1);
+        expect(values[costly.id - 1]).toBe(0);
+        expect(values[forge.id - 1]).toBe(1);
+        expect(2 * values[cheap.id - 1] + values[costly.id - 1]).toBe(2);
+        expect(fixedCost * values[fixed.id - 1] +
+          values[cheap.id - 1] + (1 + delta) * values[costly.id - 1])
+          .toBe(fixedCost + 1);
+      });
+    }
+
     it('solves the shared copper component plan within a bounded integer search', async () => {
       const router = TestBed.inject(RouterService);
       const mod = aefData as unknown as ModData;
@@ -506,8 +552,8 @@ describe('SimplexService', () => {
       );
       const result = router.objectivesSvc.matrixResult();
       expect(result.resultType).toBe(SimplexResultType.Solved);
-      expect(result.cost?.toNumber()).toBeCloseTo(12135056.771666667, 4);
-      expect(result.environmentRuns?.[environmentSplitFurnace]).toEqual(rational(10));
+      expect(result.cost?.toNumber()).toBeCloseTo(12132653.171666669, 4);
+      expect(result.environmentRuns?.[environmentSplitFurnace]).toEqual(rational(9));
     });
 
     function recipe(id: string): AdjustedRecipe {
@@ -965,12 +1011,47 @@ describe('SimplexService', () => {
       expect(state.recipeObjectives[0].value).toEqual(rational(2));
     });
 
+    it('distinguishes an infeasible formation from an unbounded production goal', () => {
+      const formation = recipe('formation_magic_ming_item_copper_ming_2');
+      const growing: AdjustedRecipe = {
+        ...recipe('gas_xiranite'),
+        id: 'unbounded-product',
+        in: {},
+        out: { product: rational.one },
+        output: {},
+        produces: new Set(),
+        flags: new Set(),
+        time: rational.one,
+        cost: rational.zero,
+      };
+      finalizeRecipe(growing);
+      const stateFor = (furnaces: number): MatrixState => {
+        const state = fixture(
+          [objective(formation, 1)],
+          [run(environmentSplitFurnace, 'gas_xiranite')],
+          [growing],
+        );
+        state.itemValues['product'].max = rational.one;
+        state.environmentOverrides = {
+          [environmentSplitFurnace]: rational(furnaces),
+        };
+        return state;
+      };
+
+      const tooFew = service.glpk(stateFor(1));
+      expect(tooFew.error).toBeTrue();
+      expect(tooFew.status).toBe('no_feasible');
+
+      const enough = service.glpk(stateFor(2));
+      expect(enough.error).toBeTrue();
+      expect(enough.status).toBe('unbounded');
+    });
+
     it('uses whole formation positions with automatic and manually set furnaces', () => {
       const source = recipe('formation_magic_ming_item_copper_ming_1');
       const support = run(environmentSplitFurnace, 'gas_xiranite');
       for (const [manual, furnaces] of [
         [undefined, 1],
-        [0, 0],
         [2, 2],
       ] as const) {
         const state = fixture([], [support], [source]);
@@ -1003,7 +1084,7 @@ describe('SimplexService', () => {
         [run(environmentSplitFurnace, 'gas_xiranite')],
         [source],
       );
-      state.environmentOverrides = { [environmentSplitFurnace]: rational.zero };
+      state.environmentOverrides = { [environmentSplitFurnace]: rational(2) };
       state.itemValues['copper_ming'].out = source.output['copper_ming'].div(
         rational(2),
       );
@@ -1011,6 +1092,7 @@ describe('SimplexService', () => {
       expect(result.status).toBe('optimal');
       expect(result.error).toBeFalse();
       expect(result.recipes[source.id]).toEqual(rational.one);
+      expect(result.recipes[environmentSplitFurnace]).toEqual(rational(2));
       expect(state.recipeObjectives[0].value).toEqual(rational.one);
     });
 
@@ -1037,8 +1119,15 @@ describe('SimplexService', () => {
       expect(count(50)).toBe(1);
       expect(count(51)).toBe(2);
       expect(count(15, 10)).toBe(1);
-      expect(count(25, 0, 0)).toBe(0);
-      expect(count(26, 0, 0)).toBe(0);
+      for (const positions of [25, 26]) {
+        const state = fixture([objective(source, positions)], runs);
+        state.environmentOverrides = {
+          [environmentSplitFurnace]: rational.zero,
+        };
+        expect(service.glpk(state).error)
+          .withContext(`positions ${positions}`)
+          .toBeTrue();
+      }
       expect(count(25, 0, 5)).toBe(5);
       expect(count(25, 0, 1.5)).toBe(1.5);
       expect(count(0, 0, 5)).toBe(0);
@@ -1081,15 +1170,112 @@ describe('SimplexService', () => {
       expect(automatic.recipes[environmentSplitFurnace]).toEqual(rational(4));
       expect(automatic.unproduceable['gas_xiranite'].mul(rational(60)))
         .toEqual(rational(24));
-      const disabled = calculate(0);
-      expect(disabled.recipes[environmentSplitFurnace] ?? rational.zero)
-        .toEqual(rational.zero);
-      expect(disabled.unproduceable['gas_xiranite'] ?? rational.zero)
-        .toEqual(rational.zero);
+      const manual = calculate(5);
+      expect(manual.recipes[environmentSplitFurnace]).toEqual(rational(5));
+      expect(manual.unproduceable['gas_xiranite'].mul(rational(60)))
+        .toEqual(rational(30));
       const restored = calculate();
       expect(restored.recipes[environmentSplitFurnace]).toEqual(rational(4));
       expect(restored.unproduceable['gas_xiranite'].mul(rational(60)))
         .toEqual(rational(24));
+    });
+
+    it('uses the manually set furnace count and only produces required formation positions', () => {
+      const source = recipe('formation_magic_ming_item_copper_ming_4');
+      const support = run(environmentSplitFurnace, 'gas_xiranite');
+      const rate = source.output['copper_ming'];
+      const stateFor = (demand: number, furnaceCount: number): MatrixState => {
+        const state = fixture([], [support], [source]);
+        state.itemValues['copper_ming'].out = rate.mul(rational(demand));
+        state.environmentOverrides = {
+          [environmentSplitFurnace]: rational(furnaceCount),
+        };
+        return state;
+      };
+      const exact = service.glpk(stateFor(24, 5));
+      expect(exact.status).toBe('optimal');
+      expect(exact.recipes[source.id]).toEqual(rational(24));
+      expect(exact.recipes[environmentSplitFurnace]).toEqual(rational(5));
+      expect(exact.unproduceable['gas_xiranite'].mul(rational(60)))
+        .toEqual(rational(30));
+      expect(exact.surplus['copper_ming'] ?? rational.zero)
+        .toEqual(rational.zero);
+
+      const fractional = service.glpk(stateFor(24.25, 4));
+      expect(fractional.status).toBe('optimal');
+      expect(fractional.recipes[source.id]).toEqual(rational(25));
+      expect(fractional.surplus['copper_ming'])
+        .toEqual(rate.mul(rational(3, 4)));
+
+      const insufficient = service.glpk(stateFor(24, 3));
+      expect(insufficient.error).toBeTrue();
+      expect(insufficient.status).toBe('no_feasible');
+    });
+
+    it('balances partial areas of different formation tiers when other costs are equal', () => {
+      const light = recipe('formation_magic_ming_item_copper_ming_1');
+      const dark: AdjustedRecipe = {
+        ...recipe('formation_magic_hui_item_copper_hui_2'),
+        in: light.in,
+        out: light.out,
+        output: light.output,
+        produces: light.produces,
+      };
+      const state = fixture(
+        [objective(light, 1, 'fixed-light'), objective(dark, 1, 'fixed-dark')],
+        [run(environmentSplitFurnace, 'gas_xiranite')],
+        [light, dark],
+      );
+      state.itemValues['copper_ming'].out = light.output['copper_ming'].mul(
+        rational(16),
+      );
+
+      const result = service.glpk(state);
+      expect(result.status).toBe('optimal');
+      expect(result.recipes[environmentSplitFurnace]).toEqual(rational(2));
+      expect(result.recipes[light.id]).toEqual(rational(8));
+      expect(result.recipes[dark.id]).toEqual(rational(8));
+      expect(result.surplus['copper_ming'] ?? rational.zero).toEqual(rational.zero);
+    });
+
+    it('chooses the more balanced layout across equally priced integer routes', () => {
+      const model = new Model({ sense: 'min' });
+      const light = model.addVar({ lb: 0, type: 'integer' });
+      const dark = model.addVar({ lb: 0, type: 'integer' });
+      const route = model.addVar({ lb: 0, ub: 1, type: 'integer' });
+      const initialLight = model.addVar({ lb: 1, ub: 1, type: 'integer' });
+      const initialDark = model.addVar({ lb: 1, ub: 1, type: 'integer' });
+      const forge = model.addVar({ lb: 2, ub: 2, type: 'integer' });
+      // Route 0 gives partial areas of 1/17; route 1 gives 9/9.
+      model.addConstr({ coeffs: [[light, 1], [route, -8]], lb: 0, ub: 0 });
+      model.addConstr({ coeffs: [[dark, 1], [route, 8]], lb: 16, ub: 16 });
+      const layout = formationLayout(model, new Map([
+        ['formation_magic_ming_1', { projections: 1, variables: [initialLight, light] }],
+        ['formation_magic_hui_2', { projections: 2, variables: [initialDark, dark] }],
+      ]), forge);
+      const result = optimizeFormation({
+        model,
+        layout,
+        choices: layout.choices,
+        outputs: { product: [[light, rational.one], [dark, rational.one]] },
+        routes: [route],
+        solve(limitTime) {
+          const code = model.simplex({ msgLevel: 'off' });
+          if (code !== 'ok' || model.status !== 'optimal')
+            return [code, model.status];
+          const mip = model.intopt({ msgLevel: 'off', tolInt: 1e-9, limitTime });
+          return [mip, model.statusMIP];
+        },
+      });
+
+      expect(result.returnCode).toBe('ok');
+      expect(result.status).toBe('optimal');
+      expect(result.formationPreferencesComplete).toBeTrue();
+      const values = result.values ?? [];
+      expect(values[route.id - 1]).toBe(1);
+      expect(values[light.id - 1]).toBe(8);
+      expect(values[dark.id - 1]).toBe(8);
+      expect(values[forge.id - 1]).toBe(2);
     });
 
     it('does not open extra automatic forges merely to consume surplus gas', () => {

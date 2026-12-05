@@ -344,6 +344,8 @@
     "recipeProductivityTooltip": "Click to set productivity bonuses for recipes upgraded by technology"
   },
   "objectives": {
+    "formationLayoutTie": "This layout achieves the lowest total cost. Another layout at the same cost may use fewer furnaces or fill its projection areas more evenly.",
+    "formationLayout": "Each 5×5 projection area holds up to 25 positions of one formation and tier. A manual furnace count caps the layout. When formations are used, all entered furnaces incur equipment costs and consume gas.",
     "environmentLayout": "Each device uses 6 units of gas per minute at minimum feed. Automatic counts depend on the layout. Enter the actual counts for your build.",
     "environmentMachines": "machines",
     "environmentAuto": "Auto",

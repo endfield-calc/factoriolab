@@ -335,6 +335,8 @@
     "simplexSolverTooltip": "Séléctionner l'algorithme du solveur simplexe; JS BigInt Rational est plus lent mais a une précision totale"
   },
   "objectives": {
+    "formationLayoutTie": "Cette disposition atteint le coût total minimal. À coût égal, une autre disposition pourrait utiliser moins de fours ou remplir les zones de projection plus régulièrement.",
+    "formationLayout": "Chaque zone de projection de 5×5 accueille jusqu’à 25 emplacements de même formation et de même niveau. Le nombre de fours saisi limite l’installation. Dès qu’une formation est utilisée, le coût et la consommation de gaz comptent tous les fours saisis.",
     "environmentLayout": "Au débit minimal, chaque appareil consomme 6 unités de gaz par minute. Le nombre estimé dépend de la disposition. Saisissez le nombre réel de votre installation.",
     "environmentMachines": "machines",
     "environmentAuto": "Auto",

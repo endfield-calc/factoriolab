@@ -5,9 +5,9 @@ import {
   environmentDemand,
   environmentSplitFurnace,
 } from '~/helpers/environment-runs';
-import { formationLayout } from '~/helpers/formation-layout';
+import { FormationLayout, formationLayout } from '~/helpers/formation-layout';
 import { Recipe } from '~/models/data/recipe';
-import { Rational } from '~/models/rational';
+import { Rational, rational } from '~/models/rational';
 import { Entities } from '~/models/utils';
 
 export const environmentTolerance = 0.000001;
@@ -17,7 +17,11 @@ export function addEnvironmentLayout(
   sources: { recipe: Recipe; variable: Variable }[],
   runs: Entities<Variable>,
   overrides?: Entities<Rational>,
-): { choices: EnvironmentChoice[]; integer: boolean } {
+): {
+  choices: EnvironmentChoice[];
+  integer: boolean;
+  formation?: FormationLayout;
+} {
   const choices: EnvironmentChoice[] = [];
   let integer = false;
   const gasGroups = new Map<string, Map<string, Variable[]>>();
@@ -102,25 +106,48 @@ export function addEnvironmentLayout(
     });
   }
 
+  let formation: FormationLayout | undefined;
   if (formationGroups.size) {
     const forge = runs[environmentSplitFurnace];
     const override = overrides?.[environmentSplitFurnace];
-    if (override == null) {
-      const layout = formationLayout(m, formationGroups);
+    const installed =
+      override == null
+        ? forge
+        : m.addVar({
+            type: 'integer',
+            lb: 0,
+            ub: override.floor().toNumber(),
+            name: 'formation-forges',
+          });
+    formation = formationLayout(m, formationGroups, installed);
+    choices.push(...formation.choices);
+    integer = true;
+    if (override != null && override.gt(rational.zero)) {
+      // The manual count limits physical capacity and sets the gas bill while in use.
+      const active = m.addVar({ type: 'binary' });
       m.addConstr({
-        coeffs: [...layout, [forge, -1]],
+        coeffs: [
+          [installed, 1],
+          [active, -1],
+        ],
+        lb: 0,
+      });
+      m.addConstr({
+        coeffs: [
+          [installed, 1],
+          [active, -override.floor().toNumber()],
+        ],
+        ub: 0,
+      });
+      m.addConstr({
+        coeffs: [
+          [forge, 1],
+          [active, -override.toNumber()],
+        ],
         lb: 0,
         ub: 0,
-        name: 'environment-split',
       });
-      integer = true;
-    } else {
-      applyWhileUsed(
-        [...formationGroups.values()].flatMap((g) => g.variables),
-        forge,
-        override,
-      );
     }
   }
-  return { choices, integer };
+  return { choices, integer, formation };
 }

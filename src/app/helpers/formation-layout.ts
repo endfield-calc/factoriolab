@@ -10,7 +10,6 @@ interface Group {
 export function formationLayout(
   model: Model,
   groups: Map<string, Group>,
-  tolerance: number,
 ): Terms {
   const fieldsByDepth = new Map<number, Terms>();
   for (const [id, group] of groups) {
@@ -19,14 +18,14 @@ export function formationLayout(
       lb: 0,
       name: `fields-${id}`,
     });
-    // Five lanes of five effective positions. Different formations keep their own field.
+    // Each field holds 25 whole positions of one formation; at most 24 can be empty.
     model.addConstr({
       coeffs: [
         [field, 25],
         ...group.variables.map<[Variable, number]>((v) => [v, -1]),
       ],
-      lb: -tolerance,
-      ub: 25 - tolerance,
+      lb: 0,
+      ub: 24,
     });
     const terms = fieldsByDepth.get(group.projections) ?? [];
     terms.push([field, 1]);

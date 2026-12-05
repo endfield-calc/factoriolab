@@ -106,7 +106,7 @@ export function addEnvironmentLayout(
     const forge = runs[environmentSplitFurnace];
     const override = overrides?.[environmentSplitFurnace];
     if (override == null) {
-      const layout = formationLayout(m, formationGroups, tolerance);
+      const layout = formationLayout(m, formationGroups);
       m.addConstr({
         coeffs: [...layout, [forge, -1]],
         lb: 0,

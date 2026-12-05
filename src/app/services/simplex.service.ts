@@ -49,6 +49,13 @@ const simplexConfig: Simplex.Options = environment.debug
     {}
   : { msgLevel: 'off' };
 
+/** Array capacity is counted in whole positions, even when entered as a supply or limit. */
+function recipeCapacity(recipe: Recipe, value: Rational): Rational {
+  return recipe.flags.has('formation') && value.gt(rational.zero)
+    ? value.floor()
+    : value;
+}
+
 export interface ItemValues {
   /** Sum of value from output objectives */
   out: Rational;
@@ -305,10 +312,11 @@ export class SimplexService {
           }
           case ObjectiveType.Input: {
             // Parse inputs and add them as though they were item objective inputs
+            const capacity = recipeCapacity(obj.recipe, obj.value);
             for (const itemId of Object.keys(obj.recipe.out).filter((i) =>
               obj.recipe.produces.has(i),
             )) {
-              const rate = obj.value.mul(obj.recipe.output[itemId]);
+              const rate = capacity.mul(obj.recipe.output[itemId]);
               this.addItemValue(state.itemValues, itemId, rate, 'in');
             }
             break;
@@ -562,6 +570,27 @@ export class SimplexService {
   }
 
   glpk(state: MatrixState): GlpkResult {
+    // Fixed machine targets are exact. A fractional number of array positions is infeasible.
+    if (
+      state.recipeObjectives.some(
+        (objective) =>
+          objective.type === ObjectiveType.Output &&
+          objective.recipe.flags.has('formation') &&
+          !objective.value.isInteger(),
+      )
+    ) {
+      return {
+        returnCode: 'ok',
+        status: 'no_feasible',
+        error: true,
+        time: 0,
+        cost: rational.zero,
+        surplus: {},
+        recipes: {},
+        unproduceable: {},
+        excluded: {},
+      };
+    }
     const itemIds = Object.keys(state.itemValues);
     const recipeIds = Object.keys(state.recipes);
 
@@ -604,15 +633,17 @@ export class SimplexService {
 
     // Add recipe vars to model
     for (const recipeId of recipeIds) {
+      const recipe = state.recipes[recipeId];
       const config: VariableProperties = {
-        obj: (state.recipes[recipeId].cost ?? rational.zero).toNumber(),
+        obj: (recipe.cost ?? rational.zero).toNumber(),
         lb: 0,
         name: recipeId,
       };
 
       // Add limit, if any
-      if (state.recipeLimits[recipeId]) {
-        config.ub = state.recipeLimits[recipeId].toNumber();
+      const limit = state.recipeLimits[recipeId];
+      if (limit) {
+        config.ub = recipeCapacity(recipe, limit).toNumber();
       }
 
       if (state.environmentRunIds?.includes(recipeId)) {
@@ -625,8 +656,7 @@ export class SimplexService {
         }
       }
 
-      // 跨地区传输只能是整数
-      if (recipeId.startsWith('transfer_')) {
+      if (recipe.flags.has('formation') || recipeId.startsWith('transfer_')) {
         config.type = 'integer';
         hasIntegerConstraints = true;
       }
@@ -641,7 +671,10 @@ export class SimplexService {
         name: obj.id,
       };
 
-      if (obj.recipe.id.startsWith('transfer_')) {
+      if (
+        obj.recipe.flags.has('formation') ||
+        obj.recipe.id.startsWith('transfer_')
+      ) {
         config.type = 'integer';
         hasIntegerConstraints = true;
       }

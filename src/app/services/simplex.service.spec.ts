@@ -709,6 +709,259 @@ describe('SimplexService', () => {
     });
 
 
+    it('selects whole formation positions for item demands without environment runs', () => {
+      const source = recipe('formation_magic_ming_item_copper_ming_1');
+      expect(source.flags.has('formation')).toBeTrue();
+
+      for (const [demand, positions] of [
+        [0, 0],
+        [0.5, 1],
+        [1, 1],
+        [1.5, 2],
+        [25.5, 26],
+      ]) {
+        const state = fixture([], [], [source]);
+        const rate = source.output['copper_ming'];
+        state.itemValues['copper_ming'].out = rate.mul(rational(demand));
+        const result = service.glpk(state);
+
+        expect(result.status).withContext(`demand ${demand}`).toBe('optimal');
+        expect(result.error).withContext(`demand ${demand}`).toBeFalse();
+        expect(result.recipes[source.id] ?? rational.zero)
+          .withContext(`demand ${demand}`)
+          .toEqual(rational(positions));
+        expect(result.surplus['copper_ming'] ?? rational.zero)
+          .withContext(`demand ${demand}`)
+          .toEqual(rate.mul(rational(positions - demand)));
+      }
+    });
+
+    it('rounds each formation recipe separately but leaves other recipes continuous', () => {
+      const first = recipe('formation_magic_ming_item_copper_ming_1');
+      const second = recipe('formation_magic_ming_item_xiranite_ming_1');
+      const state = fixture([], [], [first, second]);
+      state.itemValues['copper_ming'].out = first.output['copper_ming'].div(
+        rational(2),
+      );
+      state.itemValues['xiranite_ming'].out = second.output[
+        'xiranite_ming'
+      ].div(rational(2));
+      const result = service.glpk(state);
+      expect(result.status).toBe('optimal');
+      expect(result.error).toBeFalse();
+      expect(result.recipes[first.id]).toEqual(rational.one);
+      expect(result.recipes[second.id]).toEqual(rational.one);
+
+      const ordinary = recipe('gas_copper_enr-gas_inert');
+      const continuous = fixture([], [], [ordinary]);
+      continuous.itemValues['gas_copper_enr'].out = ordinary.output[
+        'gas_copper_enr'
+      ].div(rational(2));
+      const continuousResult = service.glpk(continuous);
+      expect(continuousResult.status).toBe('optimal');
+      expect(continuousResult.error).toBeFalse();
+      expect(continuousResult.recipes[ordinary.id]).toEqual(rational(1, 2));
+    });
+
+    it('keeps exact formation machine outputs and rejects a fractional target', () => {
+      const source = recipe('formation_magic_ming_item_copper_ming_1');
+      for (const count of [0, 1, 2]) {
+        const state = fixture([objective(source, count)], []);
+        const result = service.glpk(state);
+        expect(result.status).withContext(`count ${count}`).toBe('optimal');
+        expect(result.error).withContext(`count ${count}`).toBeFalse();
+        expect(state.recipeObjectives[0].value).toEqual(rational(count));
+      }
+      const fractional = fixture([objective(source, 0.5)], []);
+      const fractionalResult = service.glpk(fractional);
+      expect(fractionalResult.error).toBeTrue();
+      expect(fractionalResult.status).toBe('no_feasible');
+    });
+
+    it('floors a formation recipe input capacity but allows partial item use', () => {
+      const source = recipe('formation_magic_ming_item_copper_ming_1');
+      const ordinary = recipe('gas_copper_enr-gas_inert');
+      const itemIds = ['copper_ming', 'gas_copper_enr'];
+      const data = {
+        ...Mocks.adjustedDataset,
+        modId: 'aef',
+        itemIds,
+        itemAvailableRecipeIds: Object.fromEntries(
+          itemIds.map((id) => [id, []]),
+        ),
+        itemAvailableIoRecipeIds: Object.fromEntries(
+          itemIds.map((id) => [id, []]),
+        ),
+      };
+      const settings = {
+        ...Mocks.settingsStateInitial,
+        modId: 'aef',
+        excludedItemIds: new Set<string>(),
+      };
+      const inputState = (
+        input: ObjectiveState,
+        product: string,
+        demand: number,
+      ) =>
+        service.getState(
+          [
+            input,
+            {
+              id: 'demand',
+              targetId: product,
+              unit: ObjectiveUnit.Items,
+              type: ObjectiveType.Output,
+              value: rational(demand),
+            },
+          ],
+          settings,
+          data,
+        );
+      const formationInput = {
+        ...objective(source, 1.5),
+        type: ObjectiveType.Input,
+      };
+      const rate = source.output['copper_ming'];
+      const partial = inputState(
+        formationInput,
+        'copper_ming',
+        rate.div(rational(2)).toNumber(),
+      );
+      expect(partial.itemValues['copper_ming'].in).toEqual(rate);
+      const partialResult = service.glpk(partial);
+      expect(partialResult.status).toBe('optimal');
+      expect(partialResult.error).toBeFalse();
+      expect(partialResult.unproduceable['copper_ming']).toBeUndefined();
+      expect(partialResult.surplus['copper_ming']).toBeUndefined();
+      expect(partialResult.cost).toEqual(rational.zero);
+
+      const excess = inputState(
+        formationInput,
+        'copper_ming',
+        rate.mul(rational(5, 4)).toNumber(),
+      );
+      const excessResult = service.glpk(excess);
+      expect(excessResult.status).toBe('optimal');
+      expect(excessResult.unproduceable['copper_ming']).toEqual(
+        rate.div(rational(4)),
+      );
+
+      const itemInput = inputState(
+        {
+          id: 'item-input',
+          targetId: 'copper_ming',
+          unit: ObjectiveUnit.Items,
+          type: ObjectiveType.Input,
+          value: rate.mul(rational(3, 2)),
+        },
+        'copper_ming',
+        rate.toNumber(),
+      );
+      expect(itemInput.itemValues['copper_ming'].in).toEqual(
+        rate.mul(rational(3, 2)),
+      );
+      const ordinaryInput = inputState(
+        { ...objective(ordinary, 1.5), type: ObjectiveType.Input },
+        'gas_copper_enr',
+        1,
+      );
+      expect(ordinaryInput.itemValues['gas_copper_enr'].in).toEqual(
+        ordinary.output['gas_copper_enr'].mul(rational(3, 2)),
+      );
+    });
+
+    it('honors a fractional formation recipe limit as whole-position capacity', () => {
+      const source = recipe('formation_magic_ming_item_copper_ming_1');
+      const rate = source.output['copper_ming'];
+      const limited = fixture([], [], [source]);
+      limited.recipeLimits[source.id] = rational(3, 2);
+      limited.itemValues['copper_ming'].out = rate;
+      const result = service.glpk(limited);
+      expect(result.status).toBe('optimal');
+      expect(result.error).toBeFalse();
+      expect(result.recipes[source.id]).toEqual(rational.one);
+
+      const overLimit = fixture([], [], [source]);
+      overLimit.recipeLimits[source.id] = rational(3, 2);
+      overLimit.itemValues['copper_ming'].out = rate.mul(rational(3, 2));
+      expect(service.glpk(overLimit).error).toBeTrue();
+
+      const ordinary = recipe('gas_copper_enr-gas_inert');
+      const continuous = fixture([], [], [ordinary]);
+      continuous.recipeLimits[ordinary.id] = rational(3, 2);
+      continuous.itemValues['gas_copper_enr'].out = ordinary.output[
+        'gas_copper_enr'
+      ].mul(rational(3, 2));
+      const continuousResult = service.glpk(continuous);
+      expect(continuousResult.status).toBe('optimal');
+      expect(continuousResult.error).toBeFalse();
+      expect(continuousResult.recipes[ordinary.id]).toEqual(rational(3, 2));
+    });
+
+    it('maximizes a formation machine target subject to its integer input limit', () => {
+      const source = recipe('formation_magic_ming_item_copper_ming_1');
+      const target: RecipeObjective = {
+        ...objective(source, 1),
+        type: ObjectiveType.Maximize,
+      };
+      const state = fixture([target], []);
+      // A position processes 1/10 nugget per second; the input limit permits 2.5.
+      state.itemValues['copper_nugget'].lim = rational(1, 4);
+      const result = service.glpk(state);
+      expect(result.status).toBe('optimal');
+      expect(result.error).toBeFalse();
+      expect(state.recipeObjectives[0].value).toEqual(rational(2));
+    });
+
+    it('uses whole formation positions with automatic and manually set furnaces', () => {
+      const source = recipe('formation_magic_ming_item_copper_ming_1');
+      const support = run(environmentSplitFurnace, 'gas_xiranite');
+      for (const [manual, furnaces] of [
+        [undefined, 1],
+        [0, 0],
+        [2, 2],
+      ] as const) {
+        const state = fixture([], [support], [source]);
+        state.itemValues['copper_ming'].out = source.output['copper_ming'].div(
+          rational(2),
+        );
+        if (manual != null)
+          state.environmentOverrides = {
+            [environmentSplitFurnace]: rational(manual),
+          };
+        const result = service.glpk(state);
+        expect(result.status).withContext(`manual ${manual}`).toBe('optimal');
+        expect(result.error).withContext(`manual ${manual}`).toBeFalse();
+        expect(result.recipes[source.id])
+          .withContext(`manual ${manual}`)
+          .toEqual(rational.one);
+        expect(result.recipes[environmentSplitFurnace] ?? rational.zero)
+          .withContext(`manual ${manual}`)
+          .toEqual(rational(furnaces));
+        expect(result.surplus['copper_ming']).toEqual(
+          source.output['copper_ming'].div(rational(2)),
+        );
+      }
+    });
+
+    it('keeps ordinary and fixed formation columns whole with a manual furnace', () => {
+      const source = recipe('formation_magic_ming_item_copper_ming_1');
+      const state = fixture(
+        [objective(source, 1)],
+        [run(environmentSplitFurnace, 'gas_xiranite')],
+        [source],
+      );
+      state.environmentOverrides = { [environmentSplitFurnace]: rational.zero };
+      state.itemValues['copper_ming'].out = source.output['copper_ming'].div(
+        rational(2),
+      );
+      const result = service.glpk(state);
+      expect(result.status).toBe('optimal');
+      expect(result.error).toBeFalse();
+      expect(result.recipes[source.id]).toEqual(rational.one);
+      expect(state.recipeObjectives[0].value).toEqual(rational.one);
+    });
+
     it('uses compact formations around the 25-position boundary', () => {
       const source = recipe('formation_magic_ming_item_copper_ming_1');
       const other = recipe('formation_magic_ming_item_xiranite_ming_1');
@@ -727,14 +980,13 @@ describe('SimplexService', () => {
         return solve(state)[environmentSplitFurnace] ?? 0;
       };
       expect(count(25)).toBe(1);
-      expect(count(0.0005)).toBe(1);
-      expect(count(25.0005)).toBe(1);
-      expect(count(25.002)).toBe(1);
+      expect(count(1)).toBe(1);
+      expect(count(26)).toBe(1);
       expect(count(50)).toBe(1);
-      expect(count(50.002)).toBe(2);
+      expect(count(51)).toBe(2);
       expect(count(15, 10)).toBe(1);
       expect(count(25, 0, 0)).toBe(0);
-      expect(count(25.002, 0, 0)).toBe(0);
+      expect(count(26, 0, 0)).toBe(0);
       expect(count(25, 0, 5)).toBe(5);
       expect(count(25, 0, 1.5)).toBe(1.5);
       expect(count(0, 0, 5)).toBe(0);
@@ -745,7 +997,7 @@ describe('SimplexService', () => {
       const runs = [run(environmentSplitFurnace, 'gas_xiranite')];
       const single = solve(fixture([objective(source, 25)], runs));
       expect(single[environmentSplitFurnace]).toBe(4);
-      const paired = solve(fixture([objective(source, 25.002)], runs));
+      const paired = solve(fixture([objective(source, 26)], runs));
       expect(paired[environmentSplitFurnace]).toBe(6);
     });
 

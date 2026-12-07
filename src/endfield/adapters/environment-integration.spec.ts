@@ -1,3 +1,8 @@
+import {
+  ApplicationRef,
+  createEnvironmentInjector,
+  EnvironmentInjector,
+} from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { loadModule, type MIP, Model, type Simplex } from 'glpk-ts';
 
@@ -6,10 +11,16 @@ import rawHash from '/public/data/aef/hash.json';
 import rawTransfer from '/public/data/aef/transfer.json';
 import { ModData } from '~/data/schema/mod-data';
 import { endfieldAdjustmentProvider } from '~/endfield/adapters/calculation-extension';
+import { BasePlanStore } from '~/endfield/bases/base-plan';
+import {
+  DRAFT_WORKER,
+  type runDraftJob,
+} from '~/endfield/bases/base-worker-client';
 import { ovenId } from '~/endfield/domain/model';
 import { EndfieldTransferData } from '~/endfield/domain/transfer';
 import { EndfieldStore } from '~/endfield/state/endfield-store';
 import { rational } from '~/rational/rational';
+import type { SimplexResult } from '~/solver/simplex-result';
 import { ObjectiveType } from '~/state/objectives/objective-type';
 import { ObjectiveUnit } from '~/state/objectives/objective-unit';
 import { ObjectivesStore } from '~/state/objectives/objectives-store';
@@ -67,6 +78,62 @@ describe('Endfield environment integration', () => {
       },
     });
   }
+
+  it('cancels replaced formation jobs and ignores their late replies', async () => {
+    const jobs: {
+      signal: AbortSignal;
+      resolve: (result: SimplexResult) => void;
+    }[] = [];
+    const worker: typeof runDraftJob = (job, signal) => {
+      structuredClone(job);
+      const { promise, resolve } = Promise.withResolvers<SimplexResult>();
+      jobs.push({ signal, resolve });
+      return promise;
+    };
+    const injector = createEnvironmentInjector(
+      [ObjectivesStore, { provide: DRAFT_WORKER, useValue: worker }],
+      TestBed.inject(EnvironmentInjector),
+    );
+    try {
+      objectives = injector.get(ObjectivesStore);
+      settings.apply({ locationIds: new Set(['tundra']) });
+      target('originium_ore', 1);
+      TestBed.tick();
+      expect(objectives.matrixResult().resultType).toBe('solved');
+      expect(jobs.length).toBe(0);
+      settings.apply({ locationIds: new Set(['jinlong']) });
+      target(formation, 25);
+      TestBed.tick();
+      expect(objectives.calculating()).toBeTrue();
+      expect(objectives.message()).toBeUndefined();
+      target(formation, 26);
+      TestBed.tick();
+      expect(jobs[0].signal.aborted).toBeTrue();
+      jobs[1].resolve({ steps: [], resultType: 'solved' });
+      jobs[0].resolve({ steps: [], resultType: 'failed' });
+      await TestBed.inject(ApplicationRef).whenStable();
+      expect(objectives.matrixResult().resultType).toBe('solved');
+      expect(objectives.calculating()).toBeFalse();
+
+      endfield.setEnvironmentOverride(forge, rational(8));
+      TestBed.tick();
+      expect(objectives.matrixResult().environmentRuns?.[forge]).toEqual(
+        rational(8),
+      );
+      const preferences = TestBed.inject(PreferencesStore);
+      preferences.apply({ paused: true });
+      TestBed.tick();
+      expect(jobs[2].signal.aborted).toBeTrue();
+      expect(objectives.matrixResult().resultType).toBe('paused');
+      preferences.apply({ paused: false });
+      TestBed.tick();
+      TestBed.inject(BasePlanStore).apply({ mode: 'bases' });
+      TestBed.tick();
+      expect(jobs[3].signal.aborted).toBeTrue();
+    } finally {
+      injector.destroy();
+    }
+  });
 
   it('registers real device recipes only in adjusted data and counts gas in the graph', () => {
     const recipes = TestBed.inject(RecipesStore).adjustedDataset();
@@ -598,11 +665,7 @@ describe('Endfield environment integration', () => {
     expect(result.environmentRuns?.[forge]).toEqual(rational(4));
     expect(result.environmentRuns?.[inert]?.gt(rational.zero)).toBeTrue();
   });
-  it('solves the shared copper component plan within a bounded integer search', () => {
-    settings.apply({
-      locationIds: new Set(['jinlong']),
-      excludedRecipeIds: new Set(['gas_xiranite_enr-gas_inert']),
-    });
+  function applySharedLimits(transferEnabled: boolean): void {
     endfield.apply({
       resourceLimits: {
         enabled: true,
@@ -616,9 +679,55 @@ describe('Endfield environment integration', () => {
         },
       },
       machineLimits: { enabled: true, limits: { [ovenId]: rational(16) } },
-      transferEnabled: true,
+      transferEnabled,
       transferSource: 'tundra',
     });
+  }
+
+  it('solves shared production targets on load, after edits and with cross-region supply', () => {
+    for (const [rate, transfer, cost] of [
+      [28, false, 264974.624833],
+      [29, false, 266094.098667],
+      [30, false, 266484.419],
+      [30, true, 260200.807889],
+    ] as const) {
+      if (rate === 30) settings.apply({ locationIds: new Set(['jinlong']) });
+      applySharedLimits(transfer);
+      const targets = {
+        copper_bright_cube: 60,
+        copper_xiranite_ming: rate,
+        copper_xiranite_hui: 30,
+        proc_battery_6: 3,
+        copper_enr2_cmpt: 18,
+        xiranite_enr_powder: 24,
+      };
+      objectives.set(
+        Object.fromEntries(
+          Object.entries(targets).map(([targetId, value], i) => [
+            String(i),
+            {
+              id: String(i),
+              targetId,
+              value: rational(value),
+              type: ObjectiveType.Output,
+              unit: ObjectiveUnit.Items,
+            },
+          ]),
+        ),
+      );
+      const result = objectives.matrixResult();
+      expect(result.resultType).toBe('solved');
+      expect(result.environmentRuns?.[forge]).toEqual(rational(14));
+      expect(result.cost?.toNumber()).toBeCloseTo(cost, 4);
+    }
+  });
+
+  it('solves the shared copper component plan within a bounded integer search', () => {
+    settings.apply({
+      locationIds: new Set(['jinlong']),
+      excludedRecipeIds: new Set(['gas_xiranite_enr-gas_inert']),
+    });
+    applySharedLimits(true);
     objectives.set({
       1: {
         id: '1',

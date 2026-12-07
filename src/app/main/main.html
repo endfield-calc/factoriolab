@@ -80,6 +80,10 @@
           }
         } @else if (plan.mode() === 'bases' && baseCalculation.calculating()) {
           {{ 'endfield.bases.calculating' | translate }}
+        } @else if (plan.mode() === 'draft' && objectivesStore.calculating()) {
+          <span role="status">{{
+            'endfield.formation.calculating' | translate
+          }}</span>
         } @else {
           {{ 'options.simplexResultType.' + result().resultType | translate }}
         }

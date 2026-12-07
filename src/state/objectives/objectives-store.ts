@@ -1,4 +1,4 @@
-import { computed, effect, inject, Service } from '@angular/core';
+import { computed, effect, inject, resource, Service } from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import {
   faExclamationCircle,
@@ -9,16 +9,16 @@ import { TooltipType } from '~/components/tooltip/tooltip-type';
 import { IconType } from '~/data/icon-type';
 import { baseId } from '~/data/schema/quality';
 import { prepareEndfieldObjectives } from '~/endfield/adapters/calculation-extension';
-import { createEndfieldEnvironment } from '~/endfield/domain/environment';
+import { createDraftContext } from '~/endfield/adapters/draft-model';
+import { BasePlanStore } from '~/endfield/bases/base-plan';
+import { DRAFT_WORKER } from '~/endfield/bases/base-worker-client';
+import type { DraftJob } from '~/endfield/bases/base-worker-data';
 import { resourceFromObjectiveId } from '~/endfield/domain/model';
-import {
-  availableProduction,
-  compileEndfieldRules,
-} from '~/endfield/domain/rules';
 import { EndfieldStore } from '~/endfield/state/endfield-store';
 import { Option } from '~/option/option';
 import { Rational, rational } from '~/rational/rational';
-import { CalculationModelContext, ModelRules } from '~/solver/model-extension';
+import { CalculationModelContext } from '~/solver/model-extension';
+import { SIMPLEX_CONFIG } from '~/solver/simplex-config';
 import { SimplexResult } from '~/solver/simplex-result';
 import { Solver } from '~/solver/solver';
 import { Step } from '~/solver/step';
@@ -59,6 +59,9 @@ export class ObjectivesStore extends RecordStore<ObjectiveState> {
   private readonly recipesStore = inject(RecipesStore);
   private readonly settingsStore = inject(SettingsStore);
   private readonly solver = inject(Solver);
+  private readonly simplexConfig = inject(SIMPLEX_CONFIG);
+  private readonly draftWorker = inject(DRAFT_WORKER, { optional: true });
+  private readonly plan = inject(BasePlanStore);
   private readonly endfieldStore = inject(EndfieldStore);
   private readonly translate = inject(Translate);
 
@@ -136,7 +139,9 @@ export class ObjectivesStore extends RecordStore<ObjectiveState> {
     };
   });
 
-  readonly matrixResult = computed((): SimplexResult => {
+  private readonly calculation = computed((): SimplexResult | DraftJob => {
+    if (this.plan.mode() !== 'draft')
+      return { steps: [], resultType: 'paused' };
     const context = this.calculationContext();
     const objectives = this.normalizedObjectives();
     const settings = this.settingsStore.settings();
@@ -171,25 +176,36 @@ export class ObjectivesStore extends RecordStore<ObjectiveState> {
             .map(([id]) => id),
         ),
       };
-      modelContext = {
+      const inputs = {
+        state,
+        availability,
+        transferRecipeIds,
+        availableRecipeIds: settings.availableRecipeIds,
+        metadata: this.settingsStore.endfieldData()?.environment,
         recipeSettings: context.recipeSettings,
-        isAvailable: (id, machineId): boolean =>
-          availableProduction(availability, id, machineId),
-        environment: createEndfieldEnvironment(
-          data,
-          this.settingsStore.endfieldData()?.environment,
-          state.environmentOverrides,
-          settings.availableRecipeIds,
-        ),
-        compile: (variables): ModelRules =>
-          compileEndfieldRules(state, variables, {
-            isFormation: (id) =>
-              settings.availableRecipeIds.has(id) &&
-              raw.recipeRecord[id]?.flags.has('formation'),
-            availability,
-            transferRecipeIds,
-          }),
       };
+      modelContext = createDraftContext(data, inputs);
+      const forge = modelContext.environment?.formationRunId;
+      if (this.draftWorker && forge && !paused && objectives.length) {
+        const model = this.solver.getState(
+          objectives,
+          settings,
+          data,
+          glpkAlgorithm,
+          modelContext,
+        );
+        // Only defer plans whose recipe graph actually reaches a projection field.
+        if (!model.environmentRunIds?.includes(forge))
+          return this.solver.solvePrepared(model);
+        // The worker reconstructs the rule callbacks from cloneable data.
+        delete model.modelContext;
+        return {
+          prepared: model,
+          context: inputs,
+          wasmUrl: new URL('glpk.all.wasm', document.baseURI).href,
+          simplexConfig: this.simplexConfig,
+        };
+      }
     }
 
     return this.solver.solve(
@@ -200,6 +216,40 @@ export class ObjectivesStore extends RecordStore<ObjectiveState> {
       glpkAlgorithm,
       modelContext,
     );
+  });
+
+  private readonly background = resource({
+    params: () => {
+      if (!this.draftWorker) return null;
+      const calculation = this.calculation();
+      // A null request also aborts the previous worker on pause or mode change.
+      return 'prepared' in calculation ? calculation : null;
+    },
+    loader: ({ params, abortSignal }) =>
+      params && this.draftWorker
+        ? this.draftWorker(params, abortSignal)
+        : Promise.resolve(undefined),
+  });
+
+  readonly calculating = computed(
+    () => 'prepared' in this.calculation() && this.background.isLoading(),
+  );
+  readonly matrixResult = computed((): SimplexResult => {
+    const calculation = this.calculation();
+    if (!('prepared' in calculation)) return calculation;
+    if (this.background.hasValue()) return this.background.value();
+    // Keep manual inputs mounted while recalculating, including after a worker error.
+    const overrides = calculation.context.state.environmentOverrides;
+    const runs = calculation.prepared.environmentRunIds ?? [];
+    return {
+      steps: [],
+      resultType: this.background.error() ? 'failed' : 'paused',
+      environmentRuns: Object.fromEntries(
+        runs
+          .filter((id) => overrides[id] != null)
+          .map((id) => [id, overrides[id]]),
+      ),
+    };
   });
 
   readonly steps = computed<Step[]>(() => {
@@ -765,7 +815,7 @@ export class ObjectivesStore extends RecordStore<ObjectiveState> {
   readonly message = computed((): MessageData | undefined => {
     const matrixResult = this.matrixResult();
 
-    if (matrixResult.resultType === 'paused')
+    if (matrixResult.resultType === 'paused' && !this.calculating())
       return { icon: faPauseCircle, detail: 'objectives.pausedMessage' };
 
     if (matrixResult.resultType !== 'failed') return;

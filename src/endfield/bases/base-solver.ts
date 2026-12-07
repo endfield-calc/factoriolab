@@ -22,6 +22,7 @@ import {
 import type { FormationLayout } from '~/solver/formation-layout';
 import {
   FORMATION_COST_TOLERANCE,
+  formationBranching,
   solveFormationPlan,
 } from '~/solver/formation-plan';
 import type { GlpkReturnCode } from '~/solver/glpk-result';
@@ -1073,6 +1074,14 @@ export function solveBasePlan(input: BasePlanInput): BasePlanResult {
       ...environmentIntegers,
     ]);
     const mip = integers.size > 0;
+    const branching = formationBranching(
+      layouts,
+      extension.integerVariables,
+      environmentIntegers,
+      [...baseModels.values(), ...supportModels].flatMap((entry) =>
+        Object.values(entry.runs),
+      ),
+    );
     const isLayoutBoundary = (name: string): boolean =>
       name.startsWith('environment-field-count-') ||
       name.startsWith('environment-installed-count-');
@@ -1162,6 +1171,7 @@ export function solveBasePlan(input: BasePlanInput): BasePlanResult {
       }
       if (code === 'ok' && status === 'optimal' && mip) {
         code = model.intopt({
+          ...(deadline == null ? branching : undefined),
           msgLevel: 'off',
           tolInt: layouts.length ? 1e-9 : INTEGER_TOLERANCE,
           ...(layouts.length ? { tolObj: FORMATION_COST_TOLERANCE } : {}),

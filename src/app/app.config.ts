@@ -18,6 +18,7 @@ import { provideServiceWorker } from '@angular/service-worker';
 
 import { Dialog } from '~/components/dialog/dialog';
 import { endfieldAdjustmentProvider } from '~/endfield/adapters/calculation-extension';
+import { DRAFT_WORKER, runDraftJob } from '~/endfield/bases/base-worker-client';
 import { initializeGlpk } from '~/solver/model-lifecycle';
 import { SIMPLEX_CONFIG } from '~/solver/simplex-config';
 import { Translate } from '~/translate/translate';
@@ -58,6 +59,7 @@ async function initializeApp(): Promise<unknown> {
 export const appConfig: ApplicationConfig = {
   providers: [
     endfieldAdjustmentProvider,
+    { provide: DRAFT_WORKER, useValue: runDraftJob },
     { provide: DEFAULT_DIALOG_CONFIG, useValue: APP_DIALOG_CONFIG },
     { provide: ErrorHandler, useClass: LabErrorHandler },
     provideAppInitializer(() => initializeApp()),

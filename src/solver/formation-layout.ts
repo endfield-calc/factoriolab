@@ -163,6 +163,8 @@ export interface FormationLayout {
   forges: Variable;
   fields: Variable[];
   choices: EnvironmentChoice[];
+  /** Split large equal-price searches before solving the relaxed layout. */
+  initialChoice?: EnvironmentChoice;
   dynamicRows: ModelRow[];
   outputs: FormationRates;
   inputs?: FormationRates;
@@ -184,6 +186,7 @@ export function formationLayout(
   capacity: number,
   outputs: FormationRates,
   auxiliaries: Variable[],
+  automatic = true,
 ): FormationLayout {
   const dynamicRows: ModelRow[] = [];
   const areas = Array.from(groups, ([id, { projections, variables }]) => {
@@ -247,6 +250,68 @@ export function formationLayout(
         .map<[Variable, number]>((a) => [a.field, -2]),
     ],
   });
+  let initialChoice: EnvironmentChoice | undefined;
+  const rates = [...outputs.values()];
+  if (
+    automatic &&
+    fieldTerms[3].length &&
+    rates.filter((terms) => terms.length > 2).length > 1 &&
+    new Set(rates.flat().map(([v]) => v.obj)).size === 1
+  ) {
+    // Each checkerboard colour receives at most F ports. Fields of depth
+    // 2, 3 and 4 need 1, 1 and 2 pairs, so together they use at most 2 floor(F/2).
+    if (fieldTerms[1].length) {
+      const pairs = model.addVar({ type: 'integer', lb: 0 });
+      integers.add(pairs);
+      auxiliaries.push(pairs);
+      addModelRow(
+        model,
+        {
+          name: 'formation-port-pairs',
+          coeffs: [
+            [pairs, -2],
+            ...fieldTerms[1],
+            ...fieldTerms[2],
+            ...fieldTerms[3].map(([v]): [Variable, number] => [v, 2]),
+          ],
+          ub: 0,
+        },
+        rows,
+      );
+      addModelRow(
+        model,
+        {
+          name: 'formation-pair-capacity',
+          coeffs: [
+            [forges, 1],
+            [pairs, -2],
+          ],
+          lb: 0,
+          ub: 1,
+        },
+        rows,
+      );
+    }
+    // Four exterior corners require eight gaps. The small branch also keeps
+    // routes that bypass arrays completely, where the corner bound is invalid.
+    const corners = model.addConstr({
+      coeffs: [
+        [forges, 8],
+        ...areas.map(({ field, projections }): [Variable, number] => [
+          field,
+          [0, 0, -4, -11, -16][projections],
+        ]),
+      ],
+    });
+    initialChoice = [
+      // A cheap route without arrays bounds the search over larger layouts.
+      [{ row: count, ub: 1 }],
+      [
+        { row: fourthEnds, lb: 2 },
+        { row: corners, lb: 8 },
+      ],
+    ];
+  }
   const packing = new Map<string, number>();
   let unbounded: EnvironmentChoice | undefined;
   return {
@@ -262,9 +327,12 @@ export function formationLayout(
     ),
     auxiliaries,
     // A chain of four-projection fields occupies two additional furnace sites at its ends.
-    choices: areas.some((a) => a.projections === 4)
-      ? [[[{ row: fourthEnds, lb: 2 }], [{ row: byDepth[3], ub: 0 }]]]
-      : [],
+    initialChoice,
+    choices: initialChoice
+      ? [initialChoice]
+      : areas.some((a) => a.projections === 4)
+        ? [[[{ row: fourthEnds, lb: 2 }], [{ row: byDepth[3], ub: 0 }]]]
+        : [],
     conflict(): EnvironmentChoice | undefined {
       const counts = byDepth.map((row) => Math.round(row.valueMIP));
       const key = counts.join(',');

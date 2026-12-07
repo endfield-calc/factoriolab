@@ -147,6 +147,7 @@ interface Bound {
   ub?: number;
 }
 export type EnvironmentChoice = Bound[][];
+export type CostOrder = 'equal' | 'cheaper' | 'higher' | 'uncertain';
 export interface EnvironmentResult<T> {
   returnCode: GlpkReturnCode;
   status: Status;
@@ -170,6 +171,11 @@ export function solveEnvironmentCases<T extends { readonly cost: number }>(
   probeUnbounded?: () => [GlpkReturnCode, Status],
   layoutConflict?: () => EnvironmentChoice | undefined,
   unboundedLayouts: (() => EnvironmentChoice)[] = [],
+  search?: {
+    initialChoice?: EnvironmentChoice;
+    /** Without a checked candidate, compare the current relaxation's lower bound. */
+    compare?: (candidate: T | undefined, previous: T) => CostOrder;
+  },
 ): EnvironmentResult<T> {
   const objective = model.vars.filter((variable) => variable.obj !== 0);
   const scale = Math.max(
@@ -181,7 +187,7 @@ export function solveEnvironmentCases<T extends { readonly cost: number }>(
       variable.type !== 'continuous' && Number.isInteger(variable.obj),
   );
   const cutoff =
-    layoutConflict && objective.length
+    layoutConflict && objective.length && !search?.compare
       ? model.addConstr({
           coeffs: objective.map((variable) => [variable, variable.obj / scale]),
         })
@@ -205,6 +211,11 @@ export function solveEnvironmentCases<T extends { readonly cost: number }>(
       return;
     const root = first;
     first = false;
+    // A bound obtained inside one alternative cannot prune its siblings.
+    if (root && search?.initialChoice) {
+      branch(search.initialChoice, pending, exactDepth);
+      return;
+    }
     const [code, status] = solve();
     let choice: EnvironmentChoice | undefined;
     let nextExactDepth = exactDepth;
@@ -214,16 +225,35 @@ export function solveEnvironmentCases<T extends { readonly cost: number }>(
     }
     if (code === 'ok' && status === 'optimal') {
       const cost = mip ? model.valueMIP : model.value;
-      if (root) rootBound = cost;
-      if (selected != null && cost >= selected.cost) return;
+      // Large fixed costs or cancelling terms can hide the route price in a floating total.
+      if (!search?.compare) {
+        if (root) rootBound = cost;
+        if (selected != null && cost >= selected.cost) return;
+      }
       choice =
         pending.find(
           (alternatives) =>
             !alternatives.some((bounds) => bounds.every(satisfies)),
         ) ?? layoutConflict?.();
+      // A conflict may keep adding fields without an upper bound. Stop once
+      // even the relaxed layout cannot improve the checked production plan.
+      if (choice && selected && search?.compare) {
+        const bound = search.compare(undefined, selected);
+        if (bound === 'higher' || bound === 'equal') return;
+      }
       if (!choice) {
         const candidate = capture();
         if (candidate) {
+          if (selected && search?.compare) {
+            const order = search.compare(candidate, selected);
+            if (
+              order === 'uncertain' ||
+              (order === 'higher' && cost < selected.cost) ||
+              (order === 'cheaper' && cost >= selected.cost)
+            )
+              numericalUnresolved = true;
+            if (order !== 'cheaper') return;
+          }
           selected = candidate;
           if (cutoff) {
             const tolerance = Math.max(
@@ -277,6 +307,13 @@ export function solveEnvironmentCases<T extends { readonly cost: number }>(
         return;
       }
     }
+    branch(choice, pending, nextExactDepth);
+  };
+  const branch = (
+    choice: EnvironmentChoice,
+    pending: EnvironmentChoice[],
+    nextExactDepth: number,
+  ): void => {
     const rest = pending.filter((entry) => entry !== choice);
     for (const bounds of choice) {
       const previous = bounds.map(({ row }) => [row.lb, row.ub] as const);
@@ -492,6 +529,7 @@ export function addEnvironmentLayout(
       context.fieldCapacity,
       outputs,
       auxiliaries,
+      override == null,
     );
     layout.inputs = inputs;
     layouts.push(layout);

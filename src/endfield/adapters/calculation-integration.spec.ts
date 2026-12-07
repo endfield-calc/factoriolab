@@ -726,8 +726,12 @@ describe('Endfield calculation composition with the published aef data', () => {
 
     const result = objectives.matrixResult();
     expect(result.resultType).toBe('solved');
-    expect(snapshots.length).toBe(1);
-    const model = snapshots[0];
+    // The visible cost must match the cheaper of both feasible furnace branches.
+    expect(snapshots.length).toBe(2);
+    expect(snapshots[0].objective).not.toBe(snapshots[1].objective);
+    const model = snapshots.reduce((a, b) =>
+      a.objective < b.objective ? a : b,
+    );
     expect(
       model.variables.some(
         (variable) => variable.type === 'integer' || variable.type === 'binary',

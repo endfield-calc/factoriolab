@@ -47,7 +47,7 @@ import { Settings } from './settings/settings';
   host: { class: 'block h-full' },
 })
 export class Main {
-  private readonly objectivesStore = inject(ObjectivesStore);
+  protected readonly objectivesStore = inject(ObjectivesStore);
   protected readonly release = inject(Release);
   protected readonly product = manifest;
 

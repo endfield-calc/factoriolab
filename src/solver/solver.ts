@@ -37,7 +37,11 @@ import {
   validateEnvironmentActivity,
 } from './environment';
 import { FormationLayout } from './formation-layout';
-import { FORMATION_COST_TOLERANCE, solveFormationPlan } from './formation-plan';
+import {
+  FORMATION_COST_TOLERANCE,
+  formationBranching,
+  solveFormationPlan,
+} from './formation-plan';
 import { GlpkReturnCode } from './glpk-result';
 import { ItemValues } from './item-values';
 import {
@@ -78,33 +82,13 @@ export class Solver {
 
     if (objectives.length === 0) return { steps: [], resultType: 'skipped' };
 
-    if (modelContext) {
-      for (const objective of objectives)
-        if (
-          isRecipeObjective(objective) &&
-          [
-            ObjectiveType.Output,
-            ObjectiveType.Input,
-            ObjectiveType.Maximize,
-            ObjectiveType.Limit,
-          ].includes(objective.type) &&
-          objective.value.lt(rational.zero)
-        )
-          throw new Error(
-            `Negative machine count for objective ${objective.id}`,
-          );
-    }
-
-    // Get matrix state
-    const state = this.getState(
-      objectives,
-      settings,
-      data,
-      glpkAlgorithm,
-      modelContext,
+    return this.solvePrepared(
+      this.getState(objectives, settings, data, glpkAlgorithm, modelContext),
     );
+  }
 
-    // Get solution for matrix state
+  /** Run the same solver locally or in a worker after recipe discovery. */
+  solvePrepared(state: ModelSimplexState): SimplexResult {
     const solution = this.getSolution(state);
 
     if (solution.resultType === 'solved') {
@@ -126,7 +110,7 @@ export class Solver {
             formationPreferencesComplete: solution.formationPreferencesComplete,
           }),
     };
-    const environment = modelContext?.environment;
+    const environment = state.modelContext?.environment;
     if (state.environmentRunIds?.length && environment) {
       const active = new Set<string>();
       if (solution.resultType === 'solved') {
@@ -178,13 +162,30 @@ export class Solver {
   }
 
   //#region Setup
-  private getState(
+  getState(
     objectives: ObjectiveState[],
     settings: Settings,
     data: AdjustedDataset,
     glpkAlgorithm: GlpkAlgorithm,
     modelContext?: CalculationModelContext,
   ): ModelSimplexState {
+    if (modelContext) {
+      for (const objective of objectives)
+        if (
+          isRecipeObjective(objective) &&
+          [
+            ObjectiveType.Output,
+            ObjectiveType.Input,
+            ObjectiveType.Maximize,
+            ObjectiveType.Limit,
+          ].includes(objective.type) &&
+          objective.value.lt(rational.zero)
+        )
+          throw new Error(
+            `Negative machine count for objective ${objective.id}`,
+          );
+    }
+
     // Set up state object
     const state: ModelSimplexState = {
       objectives,
@@ -946,6 +947,12 @@ export class Solver {
       const environmentRuns = Object.fromEntries(
         [...environmentRunIds].map((id) => [id, recipeVarRecord[id]]),
       );
+      const branching = formationBranching(
+        layouts,
+        extension.integerVariables,
+        environmentIntegers,
+        Object.values(environmentRuns),
+      );
       const start = Date.now();
       const solveModel = (limitTime?: number): [GlpkReturnCode, Status] => {
         const started = Date.now();
@@ -961,6 +968,7 @@ export class Solver {
           if (remaining != null && remaining <= 0)
             return ['time_limit', 'undefined'];
           code = m.intopt({
+            ...(limitTime == null ? branching : undefined),
             msgLevel: 'off',
             tolInt: environmentIntegers.size ? 1e-9 : INTEGER_TOLERANCE,
             ...(layouts.length ? { tolObj: FORMATION_COST_TOLERANCE } : {}),

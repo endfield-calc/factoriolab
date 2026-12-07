@@ -1,8 +1,9 @@
-import { Constraint, Model, Status, Variable } from 'glpk-ts';
+import { Constraint, type MIP, Model, Status, Variable } from 'glpk-ts';
 
 import { rational } from '~/rational/rational';
 
 import {
+  CostOrder,
   EnvironmentChoice,
   EnvironmentResult,
   solveEnvironmentCases,
@@ -18,10 +19,38 @@ interface Checked {
 }
 type Outcome = [GlpkReturnCode, Status];
 
-// Optional layout preferences have a bounded search after the economic optimum.
-const LAYOUT_SEARCH_TIME = 800;
+// All optional preferences share one budget after the economic search.
+const LAYOUT_SEARCH_TIME = 200;
+const ROW_REARRANGEMENT_TIME = 30;
 // Distinguish economically different routes even when a large fixed cost dominates.
 export const FORMATION_COST_TOLERANCE = 1e-18;
+
+/** Branch on shared limits before choosing how to split a product across tiers. */
+export function formationBranching(
+  layouts: FormationLayout[],
+  limited: ReadonlySet<Variable>,
+  environment: ReadonlySet<Variable>,
+  runs: Variable[],
+): MIP.Options | undefined {
+  if (!layouts.some((layout) => layout.initialChoice)) return;
+  const machines = [...limited].filter(
+    (variable) => !environment.has(variable),
+  );
+  if (!machines.length) return;
+  const columns = [
+    ...machines,
+    ...layouts.flatMap((layout) => layout.auxiliaries),
+    ...runs.filter((variable) => environment.has(variable)),
+  ].map((variable) => variable.id);
+  return {
+    preprocessing: 'none',
+    callback: (tree): void => {
+      if (tree.reason !== 'branch') return;
+      const id = columns.find((column) => tree.canBranch(column));
+      if (id != null) tree.branchUpon(id, 'general');
+    },
+  };
+}
 
 /** On mixed 5×5 fields, prefer whole rows per product, then the nearest row boundary. */
 function productRowPreference(
@@ -168,11 +197,9 @@ export function solveFormationPlan<T extends Checked>(
     return true;
   };
   const find = (
-    limitTime?: number,
+    deadline = Infinity,
     observe?: (candidate: T) => void,
   ): EnvironmentResult<T> => {
-    const deadline =
-      limitTime == null ? Infinity : performance.now() + limitTime;
     return solveEnvironmentCases(
       model,
       choices,
@@ -214,44 +241,38 @@ export function solveFormationPlan<T extends Checked>(
           .map((layout) => layout.conflict())
           .find((conflict) => conflict != null),
       layouts.map((layout) => () => layout.unboundedChoice(integers)),
+      {
+        initialChoice:
+          layouts.length === 1 ? layouts[0].initialChoice : undefined,
+        compare:
+          deadline === Infinity &&
+          layouts.some((layout) => layout.initialChoice)
+            ? (a, b): CostOrder =>
+                compareCost(
+                  a?.values ?? new Map(cost.map(([v]) => [v, v.valueMIP])),
+                  b.values,
+                )
+            : undefined,
+      },
     );
   };
-
-  let result = find();
-  if (
-    result.returnCode !== 'ok' ||
-    result.status !== 'optimal' ||
-    !result.selected
-  )
-    return result;
-  const initial = result.selected;
-  const selectedResult = (): T => {
-    if (!result.selected) throw new Error('Missing checked formation solution');
-    return result.selected;
-  };
-  const originalNumericalUnresolved = result.numericalUnresolved;
-  if (
-    !layouts.some((layout) =>
-      layout.fields.some((field) => value(initial.values, field) > 0.5),
-    )
-  )
-    return result;
 
   const cost: Terms = [...originalCosts].filter(
     ([, coefficient]) => coefficient !== 0,
   );
   const costOf = (values: ReadonlyMap<Variable, number>): number => {
+    // Neumaier summation keeps small route charges when large bills cancel.
     let sum = 0;
     let correction = 0;
     for (const [variable, weight] of cost) {
-      const term = value(values, variable) * weight - correction;
+      const term = value(values, variable) * weight;
       const next = sum + term;
-      correction = next - sum - term;
+      correction +=
+        Math.abs(sum) >= Math.abs(term) ? sum - next + term : term - next + sum;
       sum = next;
     }
-    return sum;
+    return sum + correction;
   };
-  const originalCost = costOf(initial.values);
   const exactCost = cost.map(([variable, weight]) => ({
     variable,
     weight,
@@ -261,7 +282,7 @@ export function solveFormationPlan<T extends Checked>(
   const compareCost = (
     values: ReadonlyMap<Variable, number>,
     reference: ReadonlyMap<Variable, number>,
-  ): 'equal' | 'cheaper' | 'uncertain' => {
+  ): CostOrder => {
     let difference = rational.zero;
     let uncertainty = 0;
     for (const term of exactCost) {
@@ -281,13 +302,33 @@ export function solveFormationPlan<T extends Checked>(
           8;
     }
     if (difference.isZero()) return 'equal';
-    if (
-      difference.lt(rational.zero) &&
-      difference.abs().gt(modelDecimal(uncertainty))
-    )
-      return 'cheaper';
-    return 'uncertain';
+    if (difference.abs().lte(modelDecimal(uncertainty))) return 'uncertain';
+    return difference.lt(rational.zero) ? 'cheaper' : 'higher';
   };
+
+  let result = find();
+  if (
+    result.returnCode !== 'ok' ||
+    result.status !== 'optimal' ||
+    !result.selected
+  )
+    return result;
+  const initial = result.selected;
+  const selectedResult = (): T => {
+    if (!result.selected) throw new Error('Missing checked formation solution');
+    return result.selected;
+  };
+  const originalNumericalUnresolved = result.numericalUnresolved;
+  const originalCost = costOf(initial.values);
+  if (
+    !layouts.some((layout) =>
+      layout.fields.some((field) => value(initial.values, field) > 0.5),
+    )
+  )
+    return { ...result, selected: { ...initial, cost: originalCost } };
+
+  const layoutDeadline = performance.now() + LAYOUT_SEARCH_TIME;
+  const globalDeadline = layoutDeadline - ROW_REARRANGEMENT_TIME;
   let cheaper: T | undefined;
   const observe = (candidate: T): void => {
     if (
@@ -315,14 +356,11 @@ export function solveFormationPlan<T extends Checked>(
     for (const variable of model.vars) variable.obj = 0;
     for (const [variable, weight] of terms) variable.obj += weight;
   };
-  const minimize = (
-    terms: Terms,
-    integer: boolean,
-    limitTime?: number,
-  ): boolean => {
+  const minimize = (terms: Terms, integer: boolean): boolean => {
     if (!terms.length) return true;
+    if (performance.now() >= globalDeadline) return false;
     setObjective(terms);
-    const next = find(limitTime, observe);
+    const next = find(globalDeadline, observe);
     if (economicUnresolved) return false;
     if (next.returnCode !== 'ok' || next.status !== 'optimal' || !next.selected)
       return false;
@@ -340,6 +378,7 @@ export function solveFormationPlan<T extends Checked>(
     return true;
   };
   const arrangeWithinLayout = (selected: T): T => {
+    if (performance.now() >= layoutDeadline) return selected;
     const groups = layouts.flatMap((layout) => layout.productGroups ?? []);
     const slots = new Set(groups.flatMap((group) => group.products.flat()));
     const count = (v: Variable): number => value(selected.values, v);
@@ -391,7 +430,7 @@ export function solveFormationPlan<T extends Checked>(
       fixed.forEach((v) => {
         v.bounds = [count(v), count(v)];
       });
-      const candidate = find(LAYOUT_SEARCH_TIME).selected;
+      const candidate = find(layoutDeadline).selected;
       if (
         candidate &&
         fixed.every((v) => value(candidate.values, v) === count(v)) &&
@@ -427,9 +466,8 @@ export function solveFormationPlan<T extends Checked>(
       !minimize(
         layouts.map((layout) => [layout.forges, 1]),
         true,
-        LAYOUT_SEARCH_TIME,
       ) ||
-      !minimize(production, units != null, LAYOUT_SEARCH_TIME)
+      !minimize(production, units != null)
     )
       return finish(false);
 
@@ -501,7 +539,7 @@ export function solveFormationPlan<T extends Checked>(
       lockRoute();
       let restricted: boolean;
       try {
-        restricted = minimize(objective, true, LAYOUT_SEARCH_TIME);
+        restricted = minimize(objective, true);
       } finally {
         unlockRoute();
       }
@@ -518,7 +556,7 @@ export function solveFormationPlan<T extends Checked>(
 
       const better = row(objective, undefined, current - 1);
       setObjective(objective);
-      const candidate = find(LAYOUT_SEARCH_TIME, observe);
+      const candidate = find(globalDeadline, observe);
       better.setBounds(undefined, undefined);
       if (economicUnresolved) return finish(false);
       if (candidate.numericalUnresolved) return finish(false);

@@ -231,11 +231,23 @@ function verify(): void {
       for (let c = 0; c <= 20; c++)
         for (let d = 0; d <= 20; d++) {
           const counts = [a, b, c, d];
+          const forges = minimumFormationForges(counts);
+          assert.ok(
+            b + c + 2 * d <= 2 * Math.floor(forges / 2),
+            String(counts),
+          );
+          if (forges >= 2) {
+            assert.ok(forges - 2 * d >= 2, String(counts));
+            assert.ok(
+              8 * forges - 4 * b - 11 * c - 16 * d >= 8,
+              String(counts),
+            );
+          }
           const seed = counts.map((n, i) =>
             Math.min(n, [4, 4, 14, 12][i] + (n % 2)),
           );
           assert.equal(
-            minimumFormationForges(counts) - minimumFormationForges(seed),
+            forges - minimumFormationForges(seed),
             (projections(counts) - projections(seed)) / 2,
             String(counts),
           );

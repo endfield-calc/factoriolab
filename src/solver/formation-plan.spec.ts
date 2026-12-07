@@ -53,12 +53,17 @@ describe('formation layout objectives', () => {
     'cost',
     'single',
     'rearrange',
+    'budget',
   ]) {
     it(`prefers complete product rows: ${scenario}`, () => {
       const bases = scenario === 'bases';
       const near = scenario === 'nearest';
       const single = scenario === 'single';
       const retry = scenario === 'rearrange';
+      const timed = scenario === 'budget';
+      let elapsed = 0;
+      const limits: (number | undefined)[] = [];
+      if (timed) spyOn(performance, 'now').and.callFake(() => elapsed);
       const initial = near
         ? [0, 2, 8, 7, 3]
         : single
@@ -166,6 +171,11 @@ describe('formation layout objectives', () => {
         layouts,
         choices,
         (limit) => {
+          if (timed) {
+            limits.push(limit);
+            // Economic work precedes the shared budget. Two layout passes exhaust it.
+            elapsed += limit == null ? 1000 : 110;
+          }
           if (++calls !== 1) return solve(model, limit);
           const bounds = sources.map(
             ({ variable }) => [variable.lb, variable.ub] as const,
@@ -206,6 +216,12 @@ describe('formation layout objectives', () => {
       expect(first).toEqual(initial);
       expect(result.returnCode).toBe('ok');
       expect(result.status).toBe('optimal');
+      if (timed) {
+        expect(limits).toEqual([undefined, 170, 60]);
+        expect(result.formationPreferencesComplete).toBeFalse();
+        expect(result.selected?.cost).toBe(0);
+        return;
+      }
       expect(result.formationPreferencesComplete).toBe(!retry);
       expect(
         sources.map(({ variable }) => result.selected?.values.get(variable)),
@@ -407,6 +423,112 @@ describe('formation layout objectives', () => {
         expect(route.ub).toBe(1);
       },
     );
+  }
+
+  for (const scenario of ['fixed bill', 'offset fixed bill', 'surplus gas']) {
+    it(`compares furnace branches with ${scenario}`, () => {
+      const cancelFixedCost = scenario === 'offset fixed bill';
+      const surplus = scenario === 'surplus gas';
+      const model = new Model({ sense: 'min' });
+      const integers = new Set<Variable>();
+      const rows: ModelRow[] = [];
+      const integer = (ub?: number, obj = 0): Variable => {
+        const variable = model.addVar({ type: 'integer', lb: 0, ub, obj });
+        integers.add(variable);
+        return variable;
+      };
+      const slots = Array.from({ length: 8 }, (_, i) =>
+        integer(i ? 0 : surplus ? undefined : 100, surplus ? 1 : 0),
+      );
+      const forges = surplus ? integer(undefined, 0.1) : integer(10);
+      const fix = (coeffs: [Variable, number][], total: number): void => {
+        model.addConstr({ coeffs, lb: total, ub: total });
+      };
+      if (surplus) {
+        // Spending surplus gas can reward a relaxed layout for requesting more furnaces.
+        const spare = model.addVar({ lb: 0, obj: 1 });
+        fix(
+          [
+            [spare, 1],
+            [forges, 1],
+          ],
+          100000,
+        );
+      } else {
+        model.addVar({ lb: 1, ub: 1, obj: 1e12 });
+        const arrays = integer(1, cancelFixedCost ? 0.000058 : 0.0001);
+        const alternative = integer(1, cancelFixedCost ? 0.0001 : 0.000058);
+        const extra = integer(1, 0.000058);
+        if (cancelFixedCost) model.addVar({ lb: 1, ub: 1, obj: -1e12 });
+        fix(
+          [
+            [arrays, 1],
+            [alternative, 1],
+          ],
+          1,
+        );
+        fix(
+          [
+            [cancelFixedCost ? arrays : alternative, 1],
+            [extra, -1],
+          ],
+          0,
+        );
+        fix(
+          [
+            [slots[0], 1],
+            [arrays, -100],
+          ],
+          0,
+        );
+      }
+      const layout = formationLayout(
+        model,
+        new Map(
+          [1, 2, 3, 4].map((depth, i) => [
+            String(depth),
+            { projections: depth, variables: [slots[i], slots[i + 4]] },
+          ]),
+        ),
+        forges,
+        rows,
+        integers,
+        25,
+        new Map(
+          ['a', 'b'].map((id, i) => [
+            id,
+            slots.slice(4 * i, 4 * i + 4).map((v) => [v, rational.one]),
+          ]),
+        ),
+        [],
+      );
+      let calls = 0;
+      const result = solveFormationPlan(
+        model,
+        [layout],
+        layout.choices,
+        (limit) => {
+          if (++calls > 40) throw new Error('Unbounded conflict search');
+          return limit == null ? solve(model) : ['time_limit', 'undefined'];
+        },
+        () =>
+          validateModelSolution(
+            model,
+            [...rows, ...layout.dynamicRows],
+            integers,
+            [],
+            true,
+          ),
+        () => ['ok', 'optimal'],
+        integers,
+      );
+      const useArrays = scenario === 'fixed bill';
+      expect(result.selected?.values.get(slots[0])).toBe(useArrays ? 100 : 0);
+      expect(result.selected?.values.get(forges)).toBe(useArrays ? 2 : 0);
+      if (surplus) expect(result.selected?.cost).toBe(100000);
+      if (cancelFixedCost)
+        expect(result.selected?.cost).toBeCloseTo(0.0001, 12);
+    });
   }
 
   it('selects the cheaper route with a tiny relative gap in the real MIP', () => {
@@ -771,7 +893,7 @@ describe('formation layout objectives', () => {
         expect(calls).toBe(4);
         expect(captureLimits[0]).toBeUndefined();
         expect(captureLimits[1]).toBeGreaterThan(0);
-        expect(captureLimits[1]).toBeLessThanOrEqual(800);
+        expect(captureLimits[1]).toBeLessThanOrEqual(170);
         expect(result.returnCode).toBe('ok');
         expect(result.selected?.values.get(cheap)).toBe(1);
         expect(result.selected?.values.get(middle)).toBe(0);

@@ -26,7 +26,7 @@ import { NoDragDirective } from '~/directives/no-drag.directive';
 import { getDomainTransferSources } from '~/helpers/domain-transfer';
 import { ObjectiveType } from '~/models/enum/objective-type';
 import { ObjectiveUnit } from '~/models/enum/objective-unit';
-import { ObjectiveBase } from '~/models/objective';
+import { ObjectiveState } from '~/models/objective';
 import { fromNumber, Rational, rational } from '~/models/rational';
 import { IconSmClassPipe } from '~/pipes/icon-class.pipe';
 import { TranslatePipe } from '~/pipes/translate.pipe';
@@ -266,111 +266,90 @@ export class ResourceInputComponent {
       if (!this.ready()) return;
       const displayRate = this.settingsSvc.displayRateInfo().value;
       const rateFactor = displayRate.mul(rational1d60);
-      {
-        // Items
-        const limitItemsNum = this.limitItemsNum();
-        const limitItems = untracked(() => {
-          return this.limitItems().map((it) => ({
-            ...it,
-            num: limitItemsNum[it.id],
-          }));
-        });
-        untracked(() => {
-          const needRemoveObj = this.objectivesSvc
-            .baseObjectives()
-            .filter(
-              (it) =>
-                it.type === ObjectiveType.ItemLimit ||
-                it.type === ObjectiveType.ItemLimitOutput,
-            )
-            .map((it) => it.id);
-          if (needRemoveObj.length > 0)
-            this.objectivesSvc.removeMulti(needRemoveObj);
-        });
-        if (this.enableLimitItems()) {
-          untracked(() => {
-            const needAdd = limitItems.flatMap<ObjectiveBase>((it) => {
-              const ret = [
-                {
-                  targetId: it.recipe,
-                  unit: ObjectiveUnit.Machines,
-                  type: ObjectiveType.ItemLimit,
-                  value: rational.zero,
-                },
-              ];
-              if (it.num?.gt(rational.zero)) {
-                ret.push({
-                  targetId: it.recipe,
-                  unit: ObjectiveUnit.Machines,
-                  type: ObjectiveType.ItemLimitOutput,
-                  value: it.num.div(rational20),
-                });
-              }
-              return ret;
-            });
-            if (needAdd.length > 0) this.objectivesSvc.addMulti(needAdd);
+      const items = this.limitItemsNum();
+      const machines = this.limitMachinesNum();
+      // Resource settings are stored as hidden objectives for the solver.
+      const desired: ObjectiveState[] = [];
+      if (this.enableLimitItems()) {
+        for (const item of untracked(() => this.limitItems())) {
+          desired.push({
+            id: '',
+            targetId: item.recipe,
+            unit: ObjectiveUnit.Machines,
+            type: ObjectiveType.ItemLimit,
+            value: rational.zero,
           });
-        }
-      }
-      {
-        // Machines
-        const limitMachinesNum = this.limitMachinesNum();
-        const limitMachines = untracked(() => {
-          return this.limitMachines().map((it) => ({
-            id: it,
-            num: limitMachinesNum[it],
-          }));
-        });
-        const removeLimits = (): void => {
-          untracked(() => {
-            const needRemoveObj = this.objectivesSvc
-              .baseObjectives()
-              .filter((it) => it.type === ObjectiveType.MachineLimit)
-              .map((it) => it.id);
-            if (needRemoveObj.length > 0)
-              this.objectivesSvc.removeMulti(needRemoveObj);
-          });
-        };
-        if (this.enableLimitMachines()) {
-          removeLimits();
-          untracked(() => {
-            const needAdd = limitMachines.map<ObjectiveBase>((it) => ({
-              targetId: it.id,
-              unit: ObjectiveUnit.Items,
-              type: ObjectiveType.MachineLimit,
-              value: it.num,
-            }));
-            if (needAdd.length > 0) this.objectivesSvc.addMulti(needAdd);
-          });
-        } else {
-          removeLimits();
-        }
-      }
-      {
-        // Transfer
-        untracked(() => {
-          const needRemoveObj = this.objectivesSvc
-            .baseObjectives()
-            .filter((it) => it.type === ObjectiveType.DomainTransfer)
-            .map((it) => it.id);
-          if (needRemoveObj.length > 0)
-            this.objectivesSvc.removeMulti(needRemoveObj);
-        });
-        if (this.enableDomainTransfer()) {
-          const transferSource = this.transferSource();
-          if (this.transferSourceOptions().includes(transferSource)) {
-            const obj: ObjectiveBase = {
-              targetId: `domain_key_${transferSource}`,
-              unit: ObjectiveUnit.Items,
-              type: ObjectiveType.DomainTransfer,
-              value: rational.one.mul(rateFactor),
-            };
-            untracked(() => {
-              this.objectivesSvc.add(obj);
+          if (items[item.id]?.gt(rational.zero)) {
+            desired.push({
+              id: '',
+              targetId: item.recipe,
+              unit: ObjectiveUnit.Machines,
+              type: ObjectiveType.ItemLimitOutput,
+              value: items[item.id].div(rational20),
             });
           }
         }
       }
+      if (this.enableLimitMachines()) {
+        for (const machine of untracked(() => this.limitMachines())) {
+          desired.push({
+            id: '',
+            targetId: machine,
+            unit: ObjectiveUnit.Items,
+            type: ObjectiveType.MachineLimit,
+            value: machines[machine] ?? rational.zero,
+          });
+        }
+      }
+      if (this.enableDomainTransfer()) {
+        const source = this.transferSource();
+        if (this.transferSourceOptions().includes(source)) {
+          desired.push({
+            id: '',
+            targetId: `domain_key_${source}`,
+            unit: ObjectiveUnit.Items,
+            type: ObjectiveType.DomainTransfer,
+            value: rateFactor,
+          });
+        }
+      }
+
+      untracked(() => {
+        const managed = new Set([
+          ObjectiveType.ItemLimit,
+          ObjectiveType.ItemLimitOutput,
+          ObjectiveType.MachineLimit,
+          ObjectiveType.DomainTransfer,
+        ]);
+        const current = this.objectivesSvc
+          .baseObjectives()
+          .filter((objective) => managed.has(objective.type));
+        // Saved machine choices are reset when the resource panel takes control.
+        const unmatched = [...current];
+        for (const objective of desired) {
+          const index = unmatched.findIndex(
+            (entry) =>
+              entry.targetId === objective.targetId &&
+              entry.unit === objective.unit &&
+              entry.type === objective.type &&
+              entry.value.eq(objective.value) &&
+              Object.entries(entry).every(
+                ([key, value]) =>
+                  ['id', 'targetId', 'unit', 'type', 'value'].includes(key) ||
+                  value == null,
+              ),
+          );
+          if (index < 0) break;
+          unmatched.splice(index, 1);
+        }
+        if (unmatched.length === 0 && current.length === desired.length) return;
+
+        const remove = new Set(current.map((objective) => objective.id));
+        const retained = Object.values(this.objectivesSvc.state()).filter(
+          (objective) => !remove.has(objective.id),
+        );
+        this.objectivesSvc.setOrder([...retained, ...desired]);
+      });
     });
   }
 

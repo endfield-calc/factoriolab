@@ -585,6 +585,41 @@ describe('SimplexService', () => {
       }
     });
 
+    it('recovers a zero flow and keeps the economic solution when layout search times out', () => {
+      const model = new Model({ sense: 'min' });
+      const active = model.addVar({ type: 'binary', obj: 1 });
+      const flow = model.addVar({ lb: 0, obj: 2 });
+      model.addConstr({ coeffs: [[active, 1]], lb: 1 });
+      model.addConstr({ coeffs: [[flow, 1]], ub: 0 });
+      spyOnProperty(flow, 'valueMIP', 'get').and.returnValue(-3.55e-15);
+      let solves = 0;
+      const result = optimizeFormation({
+        model,
+        layout: {
+          forges: active,
+          fields: [active],
+          choices: [],
+          conflict() { return undefined; },
+          preferences() { return []; },
+        },
+        choices: [],
+        outputs: {},
+        routes: [],
+        solve(limitTime) {
+          if (++solves === 1) return service.glpkSimplex(model, true, true, true);
+          expect(limitTime).toBeGreaterThan(0);
+          expect(limitTime).toBeLessThanOrEqual(200);
+          return ['time_limit', 'undefined'];
+        },
+      });
+      expect(solves).toBe(2);
+      expect(result.status).toBe('optimal');
+      expect(result.cost).toBe(1);
+      expect(result.values).toEqual([1, 0]);
+      expect(active.type).toBe('binary');
+      expect(result.formationPreferencesComplete).toBeFalse();
+    });
+
     it('does not waive the cost of a positive micro-flow', () => {
       const model = new Model({ sense: 'min' });
       const cheap = model.addVar({ lb: 0, type: 'integer', obj: 1 });
@@ -721,6 +756,65 @@ describe('SimplexService', () => {
       ]).toEqual([...expected]);
     });
 
+    for (const transfer of [true, false]) {
+      it(`solves the v11 bright copper plan with transfer ${String(transfer)}`, async () => {
+        const router = TestBed.inject(RouterService);
+        const mod = aefData as unknown as ModData;
+        const hash = aefHash as unknown as ModHash;
+        TestBed.inject(DatasetsService).loadData('aef', mod, hash);
+        spyOn(router.dataSvc, 'requestData').and.returnValue(of([mod, hash]));
+        // Both plans used to discard a feasible MIP after a zero flow came
+        // back as -3.55e-15, even with integer presolve enabled.
+        await router.updateState('aef', {
+          o: [
+            'C0*60', 'Cy*30', 'Cz*30', 'Cx*3', 'CM*18', 'B4*24',
+            'Z*0*3*11', 'Z*30*3*12', 't*0*3*11',
+            'W*0*3*11', 'W*6*3*12', 'CM*0*3*11', 'CM*30*3*12',
+            'DK*0*3*11', 'DK*17*3*12', 'DJ*0*3*11', 'DJ*27*3*12',
+            'Bg*16**13', ...(transfer ? ['CI***14'] : []),
+          ],
+          loc: 'A',
+        }, false);
+        const result = router.objectivesSvc.matrixResult();
+        expect(result.resultType).toBe(SimplexResultType.Solved);
+        expect(result.cost?.toNumber()).toBeCloseTo(transfer ? 260200.807888889 : 266484.419, 5);
+        expect(result.environmentRuns).toEqual({
+          [environmentSplitFurnace]: rational(14),
+          environment_run_vaporizer_1_gas_acid: rational.one,
+          [inertRun]: rational(2),
+        });
+      });
+    }
+
+    for (const [rate, cost] of [
+      [28, 264974.624833333],
+      [29, 266094.098666667],
+    ]) {
+      it(`solves the ${rate}/min plan without retrying incompatible layouts`, async () => {
+        const router = TestBed.inject(RouterService);
+        const mod = aefData as unknown as ModData;
+        const hash = aefHash as unknown as ModHash;
+        TestBed.inject(DatasetsService).loadData('aef', mod, hash);
+        spyOn(router.dataSvc, 'requestData').and.returnValue(of([mod, hash]));
+        await router.updateState('aef', {
+          o: [
+            `Cy*${rate}`, 'Cz*30', 'Cx*3', 'CM*18', 'C0*60', 'B4*24',
+            'Z*0*3*11', 'Z*30*3*12', 't*0*3*11',
+            'W*0*3*11', 'W*6*3*12', 'CM*0*3*11', 'CM*30*3*12',
+            'DK*0*3*11', 'DK*17*3*12', 'DJ*0*3*11', 'DJ*27*3*12',
+            'Bg*16**13',
+          ],
+        }, false);
+        const check = spyOn(service, 'glpkSimplex').and.callThrough();
+        const result = router.objectivesSvc.matrixResult();
+        expect(result.resultType).toBe(SimplexResultType.Solved);
+        expect(result.cost?.toNumber()).toBeCloseTo(cost, 5);
+        expect(result.environmentRuns?.[environmentSplitFurnace]).toEqual(rational(14));
+        // Count economic searches separately from the timed layout preferences.
+        expect(check.calls.all().filter((call) => call.args[4] == null).length).toBe(1);
+      });
+    }
+
     it('solves the shared copper component plan within a bounded integer search', async () => {
       const router = TestBed.inject(RouterService);
       const mod = aefData as unknown as ModData;
@@ -756,6 +850,7 @@ describe('SimplexService', () => {
             ...options,
             callback: (tree) => {
               if (tree.size.total > 5000) tree.terminate();
+              else options?.callback?.(tree);
             },
           });
         },
@@ -1363,6 +1458,19 @@ describe('SimplexService', () => {
       expect(mixed[environmentSplitFurnace]).toBe(2);
     });
 
+    it('bounds paired projections without rounding every forge count to even', () => {
+      const first = recipe('formation_magic_ming_item_copper_ming_1');
+      const second = recipe('formation_magic_ming_item_copper_ming_2');
+      const fourth = recipe('formation_magic_ming_item_copper_ming_4');
+      const runs = [run(environmentSplitFurnace, 'gas_xiranite')];
+      const even = solve(fixture([objective(second, 75), objective(fourth, 125)], runs));
+      expect(even[environmentSplitFurnace]).toBe(14);
+      const odd = solve(fixture([
+        objective(first, 25), objective(second, 50), objective(fourth, 125),
+      ], runs));
+      expect(odd[environmentSplitFurnace]).toBe(13);
+    });
+
     it('accounts for gas used by each split forge and restores automatic calculation', () => {
       const source = recipe('formation_magic_ming_item_copper_ming_4');
       const support = run(environmentSplitFurnace, 'gas_xiranite');
@@ -1446,6 +1554,64 @@ describe('SimplexService', () => {
       expect(result.recipes[light.id]).toEqual(rational(8));
       expect(result.recipes[dark.id]).toEqual(rational(8));
       expect(result.surplus['copper_ming'] ?? rational.zero).toEqual(rational.zero);
+    });
+
+    it('keeps near-equal tier costs distinct with a fixed forge count', () => {
+      const costs = [10000001, 20000002, 30000002, 10000002, 20000001, 30000003];
+      const sources = ['ming', 'hui'].flatMap((kind) =>
+        [1, 2, 3].map((tier) => recipe(`formation_magic_${kind}_item_copper_${kind}_${tier}`)),
+      );
+      sources.forEach((source, i) => {
+        source.cost = rational(costs[i], 10000000);
+      });
+      const state = fixture([], [run(environmentSplitFurnace, 'gas_xiranite')], sources);
+      state.costs = { ...state.costs, unproduceable: rational.zero };
+      state.itemValues['copper_ming'].out = rational(3, 50);
+      state.itemValues['copper_hui'].out = rational(3, 50);
+      state.environmentOverrides = { [environmentSplitFurnace]: rational(5) };
+      const result = service.glpk(state);
+      expect(result.status).toBe('optimal');
+      expect(result.cost.toNumber()).toBeCloseTo(11.0000005, 8);
+    });
+
+    it('preserves small tier price differences under a shared array limit', () => {
+      const costs = [10000001, 19999999, 30000001, 10000000, 20000001, 30000001];
+      const sources = ['copper', 'xiranite'].flatMap((item) =>
+        [1, 2, 3].map((tier) => recipe(`formation_magic_ming_item_${item}_ming_${tier}`)),
+      );
+      sources.forEach((source, i) => {
+        source.cost = rational(costs[i], 10000000);
+      });
+      const state = fixture([], [run(environmentSplitFurnace, 'gas_xiranite')], sources);
+      state.costs = { ...state.costs, unproduceable: rational.zero };
+      state.itemValues['copper_ming'].out = rational(12, 50);
+      state.itemValues['xiranite_ming'].out = rational(10, 50);
+      state.objectives = [{
+        id: 'shared',
+        targetId: 'formation_magic_ming_1',
+        unit: ObjectiveUnit.Machines,
+        type: ObjectiveType.MachineLimit,
+        value: rational(16),
+      }];
+      const result = service.glpk(state);
+      expect(result.status).toBe('optimal');
+      expect(result.cost.toNumber()).toBeCloseTo(23.9999994, 8);
+    });
+
+    it('keeps a zero-forge alternative and enforces corner gaps on mandatory arrays', () => {
+      for (const [positions, expected] of [[0, 0], [26, 4], [200, 12]]) {
+        const model = new Model({ sense: 'min' });
+        const slots = model.addVar({ type: 'integer', lb: positions });
+        const forge = model.addVar({ type: 'integer', lb: 0, ub: 12, obj: 1 });
+        const layout = formationLayout(model, new Map([
+          ['formation_magic_ming_3', { projections: 3, variables: [slots] }],
+        ]), forge);
+        layout.tightenPacking?.();
+        expect(forge.ub).toBe(12);
+        // Two third-tier areas need four forges. Eight can share a closed loop.
+        expect(service.glpkSimplex(model, true, true)).toEqual(['ok', 'optimal']);
+        expect(forge.valueMIP).toBe(expected);
+      }
     });
 
     it('chooses the more balanced layout across equally priced integer routes', () => {

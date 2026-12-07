@@ -135,11 +135,13 @@ export interface FormationLayout {
   forges: Variable;
   fields: Variable[];
   choices: EnvironmentChoice[];
+  tightenPacking?(): void;
   conflict(): EnvironmentChoice | undefined;
   unboundedChoice?(): EnvironmentChoice;
   preferences(): Terms[];
   fivePreference?(values: number[]): Terms;
   arrangement?: {
+    pairs?: Variable;
     groups: { variables: Variable[]; products: Variable[][] }[];
     flows: Map<string, [Variable, Rational][]>;
   };
@@ -182,6 +184,18 @@ export function formationLayout(
   const fieldTerms: Terms[] = [1, 2, 3, 4].map((depth) =>
     areas.filter((a) => a.projections === depth).map((a) => [a.field, 1]),
   );
+  // Each forge reaches at most one field of each checkerboard colour.
+  // Each colour can therefore use at most floor(forges / 2) pairs of ports.
+  // Without depth-two fields, the total port bound already implies this.
+  let pairs: Variable | undefined;
+  if (fieldTerms[1].length) {
+    pairs = model.addVar({ type: 'integer', lb: 0 });
+    const needed: Terms = areas
+      .filter((a) => a.projections >= 2)
+      .map((a) => [a.field, Math.floor(a.projections / 2)]);
+    model.addConstr({ coeffs: [[pairs, -2], ...needed], ub: 0 });
+    model.addConstr({ coeffs: [[forges, 1], [pairs, -2]], lb: 0 });
+  }
   const byDepth = fieldTerms.map((coeffs) => model.addConstr({ coeffs }));
   const count = model.addConstr({ coeffs: [[forges, 1]] });
   const fourthEnds = model.addConstr({
@@ -199,6 +213,7 @@ export function formationLayout(
     fields: areas.map((a) => a.field),
     arrangement: flows
       ? {
+          pairs,
           groups: areas.map(({ variables, products }) => ({
             variables,
             products: [...(products?.values() ?? [])],
@@ -210,6 +225,39 @@ export function formationLayout(
     choices: areas.some((a) => a.projections === 4)
       ? [[[{ row: fourthEnds, lb: 2 }], [{ row: byDepth[3], ub: 0 }]]]
       : [],
+    tightenPacking(): void {
+      // The corner bound applies only when even the continuous plan needs arrays.
+      if ((forges.lb ?? 0) === 0) {
+        const upper = forges.ub;
+        try {
+          forges.ub = 0;
+          // Presolve can rule out zero forges before the economic search.
+          const code = model.simplex({ msgLevel: 'off', presolve: true });
+          if (
+            code !== 'no_primal_feasible' &&
+            !(code === 'ok' && model.status === 'no_feasible')
+          )
+            return;
+        } finally {
+          forges.ub = upper;
+        }
+      }
+      // With S single-ended forges, 4(n1 + n2 + S) + n3 >= 8. Substituting
+      // S = 2F - sum(depth * fields) gives the bound in docs/formation-layout.md.
+      const weight = [0, 4, 11, 16];
+      model.addConstr({
+        coeffs: [
+          [forges, 8],
+          ...areas
+            .filter((a) => a.projections >= 2)
+            .map<[Variable, number]>((a) => [
+              a.field,
+              -weight[a.projections - 1],
+            ]),
+        ],
+        lb: 8,
+      });
+    },
     conflict(): EnvironmentChoice | undefined {
       const counts = byDepth.map((row) => Math.round(row.valueMIP));
       const key = counts.join(',');

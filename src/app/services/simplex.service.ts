@@ -51,6 +51,11 @@ const simplexConfig: Simplex.Options = environment.debug
     {}
   : { msgLevel: 'off' };
 
+interface FormationPriority {
+  totals: number[];
+  machines?: number[];
+}
+
 /** Array capacity is counted in whole positions, even when entered as a supply or limit. */
 function recipeCapacity(recipe: Recipe, value: Rational): Rational {
   return recipe.flags.has('formation') && value.gt(rational.zero)
@@ -62,13 +67,14 @@ function recipeCapacity(recipe: Recipe, value: Rational): Rational {
 function addFormationOutputTotal(
   model: Model,
   sources: [Variable, Rational][],
-): void {
+): Variable | undefined {
   if (sources.length < 2) return;
 
   const coeffs = formationOutputUnits(sources);
   if (!coeffs) return;
   const total = model.addVar({ type: 'integer', lb: 0 });
   model.addConstr({ coeffs: [...coeffs, [total, -1]], lb: 0, ub: 0 });
+  return total;
 }
 
 export interface ItemValues {
@@ -771,6 +777,7 @@ export class SimplexService {
       formationLayout = layout.formation;
     }
 
+    const limitedMachines: Variable[] = [];
     // ===== 硬编码机器数量上限与整数约束 =====
     if (state.data.modId === 'aef') {
       // TODO 目前的循环和硬编码都挺抽象的，之后要调整
@@ -789,6 +796,7 @@ export class SimplexService {
           if (state.recipes[recipeId].producers.includes(machineId)) {
             if (!blackRecipe[machineId]?.includes(recipeId)) {
               recipeVarEntities[recipeId].type = 'integer';
+              limitedMachines.push(recipeVarEntities[recipeId]);
             }
             coeffs.push([recipeVarEntities[recipeId], 1]);
             hasIntegerConstraints = true;
@@ -800,6 +808,7 @@ export class SimplexService {
           if (obj.recipe.producers.includes(machineId)) {
             if (!blackRecipe[machineId]?.includes(obj.recipe.id)) {
               recipeObjectiveVarEntities[obj.id].type = 'integer';
+              limitedMachines.push(recipeObjectiveVarEntities[obj.id]);
             }
             coeffs.push([recipeObjectiveVarEntities[obj.id], 1]);
             hasIntegerConstraints = true;
@@ -880,6 +889,8 @@ export class SimplexService {
     // Add net output and input item constraints to model
     const recipeObjectiveOutput: Entities<Entities<Rational>> = {};
     const formationOutputsByItem: Entities<[Variable, Rational][]> = {};
+    const formationTotals: Variable[] = [];
+    let multiWayOutputs = 0;
     for (const itemId of itemIds) {
       const values = state.itemValues[itemId];
       const netCoeffs: [Variable, number][] = [];
@@ -936,7 +947,11 @@ export class SimplexService {
         }
       }
 
-      addFormationOutputTotal(m, formationOutputs);
+      const total = addFormationOutputTotal(m, formationOutputs);
+      if (total) {
+        formationTotals.push(total);
+        if (formationOutputs.length > 2) multiWayOutputs++;
+      }
       if (formationOutputs.length)
         formationOutputsByItem[itemId] = formationOutputs;
 
@@ -1006,13 +1021,35 @@ export class SimplexService {
 
     // Run GLPK simplex
     const start = Date.now();
+    let priority: FormationPriority | undefined;
+    if (formationLayout && multiWayOutputs > 1) {
+      const devices = [
+        ...(state.environmentRunIds ?? [])
+          .filter((id) => id !== environmentSplitFurnace)
+          .map((id) => recipeVarEntities[id]),
+        formationLayout.forges,
+      ].filter((v) => v.type !== 'continuous');
+      priority = {
+        totals: [...formationTotals, ...limitedMachines, ...devices].map((v) => v.id),
+      };
+      // Shared machine caps couple many equal-price layouts to the automatic gas bill.
+      // Retain the original search for fixed bills and custom tier prices.
+      if (
+        limitedMachines.length &&
+        state.environmentOverrides?.[environmentSplitFurnace] == null &&
+        new Set(Object.values(formationOutputsByItem).flat().map(([v]) => v.obj)).size === 1
+      ) {
+        formationLayout.tightenPacking?.();
+        priority.machines = [...limitedMachines, ...formationTotals, ...devices].map((v) => v.id);
+      }
+    }
     const picked = formationLayout
       ? optimizeFormation({
           model: m,
           layout: formationLayout,
           choices: environmentChoices,
           solve: (limitTime, presolve) =>
-            this.glpkSimplex(m, hasIntegerConstraints, true, true, limitTime, presolve),
+            this.glpkSimplex(m, hasIntegerConstraints, true, true, limitTime, presolve, priority),
           outputs: formationOutputsByItem,
           routes: [
             ...recipeIds
@@ -1173,6 +1210,7 @@ export class SimplexService {
     strictObjective = false,
     limitTime?: number,
     presolve = false,
+    priority?: FormationPriority,
   ): [Simplex.ReturnCode | MIP.ReturnCode, Status] {
     const deadline = limitTime == null ? Infinity : performance.now() + limitTime;
     const remaining = (): number | undefined =>
@@ -1208,12 +1246,26 @@ export class SimplexService {
       }
       if (environmentConstraints && model.status !== 'optimal')
         return [returnCode, model.status];
+      // During the cost search, branch on capped machines before individual outputs.
+      // Presolve renumbers columns, so only use original IDs on the full model.
+      const machines = !presolve && limitTime == null ? priority?.machines : undefined;
+      const columns = machines ?? priority?.totals;
+      const callback: MIP.Options['callback'] = !presolve && columns?.length
+        ? (tree): void => {
+            if (tree.reason !== 'branch') return;
+            const id = columns.find((column) => tree.canBranch(column));
+            if (id != null) tree.branchUpon(id, 'general');
+          }
+        : undefined;
       returnCode = model.intopt(
         environmentConstraints
           ? {
               tolInt: 1e-9,
               ...(strictObjective ? { tolObj: 1e-15 } : {}),
               ...(presolve ? { presolve: true } : {}),
+              // Reprocessing the full factory at each node costs more than it saves here.
+              ...(machines ? { preprocessing: 'none' as const } : {}),
+              ...(callback ? { callback } : {}),
               ...(limitTime == null ? {} : { limitTime: remaining() }),
             }
           : undefined,

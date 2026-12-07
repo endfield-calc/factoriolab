@@ -10,8 +10,9 @@ import { gcd, Rational, rational } from '~/models/rational';
 import { Entities } from '~/models/utils';
 
 type Terms = [Variable, number][];
-// Budget each packing tie-break separately after the economic optimum is available.
-const layoutSearchTimeMs = 800;
+// Reserve time for the cheaper within-layout rearrangement after global search.
+const layoutSearchTimeMs = 200;
+const rearrangeTimeMs = 30;
 
 /** Express rates in their common output unit so GLPK can branch on whole amounts. */
 export function formationOutputUnits(
@@ -41,6 +42,71 @@ interface FormationOptimization {
   ) => [EnvironmentResult['returnCode'], EnvironmentResult['status']];
   outputs: Entities<[Variable, Rational][]>;
   routes: Variable[];
+}
+
+/** Recompute continuous flows at the chosen integer point, keeping the current
+ * branch active. A binding zero can otherwise come back a few ulps negative. */
+function refineFormationFlows(
+  model: Model,
+  values: number[],
+  cost: number,
+): number[] | undefined {
+  if (!values.every(Number.isFinite)) return;
+  const integers = model.vars.filter((v) => v.type !== 'continuous');
+  const bounds = integers.map((v) =>
+    v.type === 'binary' ? ([0, 1] as const) : ([v.lb, v.ub] as const),
+  );
+  for (const [i, variable] of integers.entries()) {
+    const value = values[variable.id - 1];
+    const [lb, ub] = bounds[i];
+    if (
+      !Number.isSafeInteger(value) ||
+      value < (lb ?? -Infinity) ||
+      value > (ub ?? Infinity)
+    )
+      return;
+  }
+  try {
+    for (const variable of integers) {
+      const value = values[variable.id - 1];
+      variable.bounds = [value, value];
+    }
+    // Check the original floating-point coefficients before GLPK rationalizes them.
+    if (
+      model.simplex({ msgLevel: 'off', presolve: true }) !== 'ok' ||
+      model.status !== 'optimal' ||
+      model.exact({ msgLevel: 'off', limitTime: 100 }) !== 'ok' ||
+      model.status !== 'optimal' ||
+      !Number.isFinite(model.value)
+    )
+      return;
+
+    const refined = model.vars.map((v) => v.value);
+    // Only accept roundoff-scale movement on the original route. Bound the
+    // absolute cost movement too, so large opposing costs cannot cancel.
+    const roundoff = 64 * Number.EPSILON;
+    let costChange = 0;
+    for (const [i, variable] of model.vars.entries()) {
+      const change = Math.abs(refined[i] - values[i]);
+      if (
+        !Number.isFinite(change) ||
+        change > roundoff * Math.max(1, Math.abs(values[i]))
+      )
+        return;
+      costChange += change * Math.abs(variable.obj);
+    }
+    if (
+      !integers.every((v) => refined[v.id - 1] === values[v.id - 1]) ||
+      costChange > 1e-9 ||
+      Math.abs(model.value - cost) > roundoff * Math.max(1, Math.abs(cost))
+    )
+      return;
+    return refined;
+  } finally {
+    integers.forEach((v, i) => {
+      v.bounds = [...bounds[i]];
+    });
+  }
 }
 
 /**
@@ -79,6 +145,7 @@ export function optimizeFormation({
       layout.unboundedChoice
         ? (): EnvironmentChoice => layout.unboundedChoice?.() ?? []
         : undefined,
+      limitTime == null ? refineEconomicFlows : undefined,
     );
   };
   const respectsBounds = (values: number[]): boolean =>
@@ -94,19 +161,20 @@ export function optimizeFormation({
         (upper == null || value <= upper)
       );
     });
+  const refineEconomicFlows = (
+    values: number[],
+    cost: number,
+  ): number[] | undefined => {
+    if (
+      respectsBounds(values) ||
+      !layout.fields.some((field) => values[field.id - 1] > 0.5)
+    )
+      return values;
+    const refined = refineFormationFlows(model, values, cost);
+    return refined && respectsBounds(refined) ? refined : undefined;
+  };
   let result = find();
-  if (
-    result.status !== 'optimal' ||
-    result.returnCode !== 'ok' ||
-    !result.values
-  )
-    return result;
-
-  if (
-    !layout.fields.some((field) => (result.values?.[field.id - 1] ?? 0) > 0.5)
-  )
-    return result;
-  if (!respectsBounds(result.values)) {
+  if (result.returnCode === 'failure') {
     const validated = find(undefined, true);
     if (
       validated.returnCode !== 'ok' &&
@@ -124,7 +192,8 @@ export function optimizeFormation({
   }
 
   const initial = result.values;
-  if (!initial) return result;
+  if (result.status !== 'optimal' || result.returnCode !== 'ok' || !initial)
+    return result;
   const currentValues = (): number[] => {
     if (!result.values) throw new Error('Missing validated formation solution');
     return result.values;
@@ -132,6 +201,9 @@ export function optimizeFormation({
   const initialValue = (variable: Variable): number =>
     initial[variable.id - 1] ?? 0;
   if (!layout.fields.some((field) => initialValue(field) > 0.5)) return result;
+  const layoutDeadline = performance.now() + layoutSearchTimeMs;
+  const remainingTime = (): number =>
+    Math.ceil(layoutDeadline - performance.now() - rearrangeTimeMs);
 
   const cost: Terms = model.vars.flatMap((variable, i) =>
     originalCosts[i]
@@ -229,6 +301,7 @@ export function optimizeFormation({
     if (!fixGeometry) {
       layout.fields.forEach((field) => slots.add(field));
       slots.add(layout.forges);
+      if (arrangement.pairs) slots.add(arrangement.pairs);
     }
     const fixed = originalVariables.filter((variable) => !slots.has(variable));
     const bounds = fixed.map((variable) =>
@@ -320,9 +393,9 @@ export function optimizeFormation({
   const findChecked = (
     terms: Terms,
     integer: boolean,
-    limitTime?: number,
   ): EnvironmentResult | undefined => {
-    const deadline = performance.now() + (limitTime ?? layoutSearchTimeMs);
+    const limitTime = remainingTime();
+    if (limitTime <= 0) return;
     let candidate = find(limitTime);
     if (
       candidate.returnCode !== 'ok' ||
@@ -331,9 +404,9 @@ export function optimizeFormation({
     )
       return candidate;
     if (!respectsBounds(candidate.values)) {
-      const remaining = deadline - performance.now();
+      const remaining = remainingTime();
       if (remaining <= 0) return;
-      candidate = find(Math.max(1, Math.ceil(remaining)), true);
+      candidate = find(remaining, true);
       if (
         candidate.returnCode !== 'ok' ||
         candidate.status !== 'optimal' ||
@@ -343,14 +416,9 @@ export function optimizeFormation({
         return;
     }
     if (preservesCost(candidate.values)) return candidate;
-    const remaining = deadline - performance.now();
+    const remaining = remainingTime();
     if (remaining <= 0) return;
-    const retry = rearrange(
-      currentValues(),
-      [],
-      Math.max(1, Math.ceil(remaining)),
-      false,
-    );
+    const retry = rearrange(currentValues(), [], remaining, false);
     if (!retry?.values) return;
     const objective = (values: number[]): number =>
       terms.reduce(
@@ -368,14 +436,10 @@ export function optimizeFormation({
       return;
     return retry;
   };
-  const minimize = (
-    terms: Terms,
-    integer: boolean,
-    limitTime?: number,
-  ): boolean => {
+  const minimize = (terms: Terms, integer: boolean): boolean => {
     if (!terms.length) return true;
     setObjective(terms);
-    const next = findChecked(terms, integer, limitTime);
+    const next = findChecked(terms, integer);
     if (
       !next ||
       next.returnCode !== 'ok' ||
@@ -398,7 +462,7 @@ export function optimizeFormation({
   const arrangeWithinLayout = (): void => {
     const arrangement = layout.arrangement;
     const selected = currentValues();
-    if (!arrangement) return;
+    if (!arrangement || performance.now() >= layoutDeadline) return;
     const groups = arrangement.groups.filter(
       (group) => group.products.length > 1,
     );
@@ -434,7 +498,12 @@ export function optimizeFormation({
     if (!fiveTerms.length) return;
     model.addConstr({ coeffs: fiveTerms, ub: previousScore - 1 });
     setObjective(fiveTerms);
-    const candidate = rearrange(selected, locks, layoutSearchTimeMs, true);
+    const candidate = rearrange(
+      selected,
+      locks,
+      Math.ceil(layoutDeadline - performance.now()),
+      true,
+    );
     if (!candidate?.values || score(candidate.values) >= previousScore) return;
     result = candidate;
   };
@@ -491,7 +560,7 @@ export function optimizeFormation({
   const optimizePreference = (objective: Terms): boolean => {
     if (!objective.length) return true;
     lockRoute();
-    const restricted = minimize(objective, true, layoutSearchTimeMs);
+    const restricted = minimize(objective, true);
     unlockRoute();
     if (!restricted) return false;
     const selected = currentValues();
@@ -506,7 +575,7 @@ export function optimizeFormation({
 
     const better = model.addConstr({ coeffs: objective, ub: current - 1 });
     setObjective(objective);
-    const candidate = findChecked(objective, true, layoutSearchTimeMs);
+    const candidate = findChecked(objective, true);
     better.setBounds(undefined, undefined);
     if (!candidate) return false;
     if (

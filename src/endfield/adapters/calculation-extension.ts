@@ -100,7 +100,11 @@ export function prepareEndfieldObjectives(
         const output = objective.recipe?.output[id];
         if (!output?.gt(rational.zero))
           throw new Error('Derived supply has no positive adjusted output');
-        result.push({ ...objective, value: rate.div(output) });
+        result.push({
+          ...objective,
+          value: rate.div(output),
+          fixedSupply: true,
+        });
       }
     }
   }

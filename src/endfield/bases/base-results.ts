@@ -14,7 +14,7 @@ import { SettingsStore } from '~/state/settings/settings-store';
 import { TranslatePipe } from '~/translate/translate-pipe';
 
 import { BaseCalculation } from './base-calculation';
-import { BasePlanStore, baseRegions, regionIds } from './base-plan';
+import { BasePlanStore, baseRegions } from './base-plan';
 
 @Component({
   selector: 'lab-base-results',
@@ -29,29 +29,31 @@ export class BaseResults {
   protected readonly calculation = inject(BaseCalculation);
   protected readonly settings = inject(SettingsStore);
   protected readonly entries = Object.entries;
-  protected readonly regions = computed(() => {
+  protected readonly currentRegion = computed(() => {
     const result = this.calculation.result();
-    return regionIds.flatMap((region) => {
-      const inventory = result.regions[region];
-      if (!inventory) return [];
-      const sites = baseRegions[region].flatMap((id) => {
-        const base = result.bases[id];
-        return base?.steps.length ? [{ id, ...base }] : [];
-      });
-      return sites.length ||
-        inventory.supplySteps.length ||
-        Object.keys(inventory.external).length ||
-        Object.keys(inventory.inventory).length ||
-        result.transfers.some(
-          (shipment) => shipment.from === region || shipment.to === region,
-        )
-        ? [{ region, inventory, sites }]
-        : [];
+    const region = this.plan.region();
+    const inventory = result.regions[region];
+    if (!inventory) return;
+    const sites = baseRegions[region].flatMap((id) => {
+      const base = result.bases[id];
+      return base?.steps.length ? [{ id, ...base }] : [];
     });
+    const transfers = result.transfers;
+    return sites.length ||
+      inventory.supplySteps.length ||
+      Object.keys(inventory.external).length ||
+      Object.keys(inventory.inventory).length ||
+      transfers.length
+      ? { region, inventory, sites, transfers }
+      : undefined;
   });
 
   protected rate(amount: Rational): string {
     return this.quantity(amount.mul(this.settings.displayRateInfo().value));
+  }
+
+  protected isObjectiveRow(id?: string): boolean {
+    return id != null && /^\d+$/.test(id);
   }
 
   protected quantity(value: Rational): string {

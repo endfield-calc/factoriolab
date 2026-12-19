@@ -1,10 +1,14 @@
 import { computed, Service } from '@angular/core';
 
 import { Rational, rational } from '~/rational/rational';
+import type { ObjectiveBase } from '~/state/objectives/objective';
+import { ObjectiveType } from '~/state/objectives/objective-type';
+import { ObjectiveUnit } from '~/state/objectives/objective-unit';
 import { Store } from '~/state/store';
 
 import type { EndfieldDomain } from '../domain/game-data';
 import { ResourceId, resourceIds } from '../domain/model';
+import { isBaseRecipeId } from './base-availability';
 
 // Stable industrial sites from FactoryMainRegionTable, grouped by DomainDataTable.
 // The IDs in shared plans refer to core construction maps, independently of settlements.
@@ -35,8 +39,9 @@ export function regionOf(base: BaseId): RegionId {
 }
 
 export interface BaseProduction {
-  /** Physical rates delivered to the regional warehouse, in items per second. */
-  targets: Readonly<Record<string, Rational>>;
+  /** Item rates are per second. Belt counts, machine counts and weights are unscaled. */
+  objectives: readonly ObjectiveBase[];
+  requireMachinesOutput: boolean;
   environmentOverrides: Readonly<Record<string, Rational>>;
 }
 
@@ -68,7 +73,8 @@ export function regionResourceRates(
 }
 
 export const emptyProduction: BaseProduction = {
-  targets: {},
+  objectives: [],
+  requireMachinesOutput: false,
   environmentOverrides: {},
 };
 const initialPlan: BasePlan = {
@@ -77,6 +83,32 @@ const initialPlan: BasePlan = {
   production: {},
   resourceOverrides: {},
 };
+
+function validId(id: string): boolean {
+  return (
+    /^[a-zA-Z0-9_-]+$/.test(id ?? '') && !Object.hasOwn(Object.prototype, id)
+  );
+}
+
+function validObjective({
+  targetId,
+  value,
+  type,
+  unit,
+}: ObjectiveBase): boolean {
+  return (
+    validId(targetId) &&
+    value.gte(rational.zero) &&
+    [
+      ObjectiveType.Output,
+      ObjectiveType.Maximize,
+      ObjectiveType.Limit,
+    ].includes(type) &&
+    (unit === ObjectiveUnit.Items ||
+      unit === ObjectiveUnit.Belts ||
+      (unit === ObjectiveUnit.Machines && isBaseRecipeId(targetId)))
+  );
+}
 
 @Service()
 export class BasePlanStore extends Store<BasePlan> {
@@ -124,26 +156,35 @@ export class BasePlanStore extends Store<BasePlan> {
     this.apply({ resourceOverrides: overrides });
   }
 
+  setObjectives(base: BaseId, objectives: readonly ObjectiveBase[]): void {
+    if (!objectives.every(validObjective)) return;
+    this.updateProduction(base, { objectives });
+  }
+
+  setRequireMachinesOutput(base: BaseId, value: boolean): void {
+    this.updateProduction(base, { requireMachinesOutput: value });
+  }
+
   edit(
     base: BaseId,
-    field: keyof BaseProduction,
+    field: 'environmentOverrides',
     id: string,
     value?: Rational,
   ): void {
-    if (
-      this.mode() !== 'bases' ||
-      this.selected() !== base ||
-      value?.lt(rational.zero)
-    )
-      return;
-    const production = { ...this.production() };
-    const current = production[base] ?? emptyProduction;
-    const values = { ...current[field] };
+    if (!validId(id) || value?.lt(rational.zero)) return;
+    const values = { ...this.current()[field] };
     if (value == null) delete values[id];
     else values[id] = value;
-    const next = { ...current, [field]: values };
+    this.updateProduction(base, { [field]: values });
+  }
+
+  private updateProduction(base: BaseId, patch: Partial<BaseProduction>): void {
+    if (this.mode() !== 'bases' || this.selected() !== base) return;
+    const production = { ...this.production() };
+    const next = { ...this.current(), ...patch };
     if (
-      Object.keys(next.targets).length ||
+      next.objectives.length ||
+      next.requireMachinesOutput ||
       Object.keys(next.environmentOverrides).length
     )
       production[base] = next;
@@ -152,7 +193,7 @@ export class BasePlanStore extends Store<BasePlan> {
   }
 }
 
-/** IDs and exact fractions have their own field delimiters inside the URL parameter. */
+/** Each ordered o record stores target, exact value, type and unit. m enables reserved output. */
 export function encodeBasePlan(plan: BasePlan): string | undefined {
   if (
     plan.mode === 'draft' &&
@@ -171,20 +212,29 @@ export function encodeBasePlan(plan: BasePlan): string | undefined {
   for (const base of baseIds) {
     const production = plan.production[base];
     if (!production) continue;
-    for (const field of ['targets', 'environmentOverrides'] as const) {
-      for (const [id, rate] of Object.entries(production[field])) {
-        entries.push(
-          [
-            base,
-            field === 'targets' ? 't' : 'e',
-            id,
-            rate.toFraction(false),
-          ].join('~'),
-        );
-      }
+    if (production.requireMachinesOutput) entries.push(`${base}~m`);
+    for (const objective of production.objectives) {
+      if (!validObjective(objective)) throw new Error('Invalid base objective');
+      const { targetId, value, type, unit } = objective;
+      entries.push(
+        [base, 'o', targetId, value.toFraction(false), type, unit].join('~'),
+      );
     }
+    for (const [id, rate] of Object.entries(production.environmentOverrides))
+      entries.push([base, 'e', id, rate.toFraction(false)].join('~'));
   }
   return entries.join('*');
+}
+
+function decodeRate(fraction: string): Rational {
+  const parts = /^(\d+)(?:\/([1-9]\d*))?$/.exec(fraction);
+  if (!parts) throw new Error('Invalid base rate');
+  return new Rational(BigInt(parts[1]), BigInt(parts[2] ?? '1'));
+}
+
+interface DecodedProduction extends BaseProduction {
+  objectives: ObjectiveBase[];
+  environmentOverrides: Record<string, Rational>;
 }
 
 export function decodeBasePlan(value?: string): BasePlan {
@@ -192,41 +242,64 @@ export function decodeBasePlan(value?: string): BasePlan {
   const [mode, selected, ...records] = value.split('*');
   if ((mode !== 'd' && mode !== 'b') || !baseIds.includes(selected as BaseId))
     throw new Error('Invalid base plan');
-  const production: BasePlan['production'] = {};
+  const production: Partial<Record<BaseId, DecodedProduction>> = {};
   const resourceOverrides: BasePlan['resourceOverrides'] = {};
+  const legacyTargets = new Set<string>();
   for (const record of records) {
-    const [base, kind, id, fraction, extra] = record.split('~');
-    if (
-      !/^[a-zA-Z0-9_-]+$/.test(id ?? '') ||
-      Object.hasOwn(Object.prototype, id) ||
-      !/^\d+(?:\/[1-9]\d*)?$/.test(fraction ?? '') ||
-      extra != null
-    )
-      throw new Error('Invalid base production');
-    const [numerator, denominator] = fraction.split('/');
-    const rate = new Rational(BigInt(numerator), BigInt(denominator ?? '1'));
+    const [base, kind, id, fraction, type, unit, extra] = record.split('~');
     if (kind === 'r') {
       if (
         !regionIds.includes(base as RegionId) ||
-        !resourceIds.includes(id as ResourceId)
+        !resourceIds.includes(id as ResourceId) ||
+        type != null
       )
         throw new Error('Invalid regional resource');
       const rates = (resourceOverrides[base as RegionId] ??= {});
       if (Object.hasOwn(rates, id))
         throw new Error('Duplicate regional resource');
-      rates[id as ResourceId] = rate;
+      rates[id as ResourceId] = decodeRate(fraction);
       continue;
     }
-    if (!baseIds.includes(base as BaseId) || (kind !== 't' && kind !== 'e'))
+    if (!baseIds.includes(base as BaseId))
       throw new Error('Invalid base production');
-    const current = production[base as BaseId] ?? emptyProduction;
-    const field = kind === 't' ? 'targets' : 'environmentOverrides';
-    if (Object.hasOwn(current[field], id))
-      throw new Error('Duplicate base production');
-    production[base as BaseId] = {
-      ...current,
-      [field]: { ...current[field], [id]: rate },
+    const current: DecodedProduction = (production[base as BaseId] ??= {
+      objectives: [],
+      requireMachinesOutput: false,
+      environmentOverrides: {},
+    });
+    if (kind === 'm') {
+      if (id != null || current.requireMachinesOutput)
+        throw new Error('Invalid base output setting');
+      current.requireMachinesOutput = true;
+      continue;
+    }
+    if (
+      !validId(id) ||
+      extra != null ||
+      (kind === 'o' ? !/^\d$/.test(type) || !/^\d$/.test(unit) : type != null)
+    )
+      throw new Error('Invalid base production');
+    const rate = decodeRate(fraction);
+    if (kind === 'e') {
+      if (Object.hasOwn(current.environmentOverrides, id))
+        throw new Error('Duplicate base production');
+      current.environmentOverrides[id] = rate;
+      continue;
+    }
+    if (kind === 't') {
+      // The previous format stored at most one output rate for each item.
+      const key = `${base}~${id}`;
+      if (legacyTargets.has(key)) throw new Error('Duplicate base production');
+      legacyTargets.add(key);
+    } else if (kind !== 'o') throw new Error('Invalid base production');
+    const objective: ObjectiveBase = {
+      targetId: id,
+      value: rate,
+      type: kind === 't' ? ObjectiveType.Output : Number(type),
+      unit: kind === 't' ? ObjectiveUnit.Items : Number(unit),
     };
+    if (!validObjective(objective)) throw new Error('Invalid base objective');
+    current.objectives.push(objective);
   }
   return {
     mode: mode === 'd' ? 'draft' : 'bases',

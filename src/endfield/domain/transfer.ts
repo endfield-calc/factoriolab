@@ -3,7 +3,7 @@ import {
   finalizeRecipe,
   parseRecipe,
 } from '~/data/schema/recipe';
-import { rational } from '~/rational/rational';
+import { Rational, rational } from '~/rational/rational';
 import { AdjustedDataset } from '~/state/settings/dataset';
 import { Settings } from '~/state/settings/settings';
 
@@ -24,6 +24,35 @@ export function transferSourceOptions(
   );
 }
 
+/** One hourly batch of excess stock. Only the source's catalog and capacity matter. */
+export function transferBatches(
+  transfer: EndfieldTransferData | undefined,
+  state: EndfieldState,
+  locations: ReadonlySet<string>,
+): { id: string; itemId: string; quantity: Rational }[] {
+  if (!state.transferEnabled || !transfer) return [];
+  const source = transferSourceOptions(transfer, locations).find(
+    (candidate) => candidate.locationId === state.transferSource,
+  );
+  if (!source) return [];
+  return transfer.items
+    .filter((item) => item.sourceDomainIds.includes(source.domainId))
+    .map(({ itemId, value }) => {
+      if (
+        !Number.isFinite(value) ||
+        value <= 0 ||
+        !Number.isFinite(source.capacity) ||
+        source.capacity <= 0
+      )
+        throw new Error(`Invalid transfer capacity: ${itemId}`);
+      return {
+        id: `__endfield_transfer_${source.locationId}_${itemId}`,
+        itemId,
+        quantity: rational(source.capacity).div(rational(value)),
+      };
+    });
+}
+
 /** Add transfer recipes only to the adjusted calculation data, never to the catalog. */
 export function addEndfieldTransferRecipes(
   data: AdjustedDataset,
@@ -32,36 +61,24 @@ export function addEndfieldTransferRecipes(
   transfer: EndfieldTransferData | undefined,
 ): { data: AdjustedDataset; recipeIds: ReadonlySet<string> } {
   const recipeIds = new Set<string>();
-  if (!state.transferEnabled || !transfer) return { data, recipeIds };
-  const source = transferSourceOptions(transfer, settings.locationIds).find(
-    (candidate) => candidate.locationId === state.transferSource,
-  );
-  if (!source) return { data, recipeIds };
+  const batches = transferBatches(transfer, state, settings.locationIds);
+  if (!batches.length) return { data, recipeIds };
+  const source = state.transferSource;
   const recipeRecord = { ...data.recipeRecord };
   const adjustedRecipe = { ...data.adjustedRecipe };
   const itemAvailableRecipeIds = { ...data.itemAvailableRecipeIds };
   const itemAvailableIoRecipeIds = { ...data.itemAvailableIoRecipeIds };
   const recipeIcons = { ...data.iconRecord.recipe };
-  for (const item of transfer.items) {
-    // The table names source domains; any selected destination can receive them.
-    if (
-      !item.sourceDomainIds.includes(source.domainId) ||
-      !data.itemRecord[item.itemId]
-    )
-      continue;
-    const id = `__endfield_transfer_${source.locationId}_${item.itemId}`;
+  for (const { id, itemId, quantity } of batches) {
+    if (!data.itemRecord[itemId]) continue;
     if (recipeRecord[id]) throw new Error(`Duplicate transfer recipe: ${id}`);
     const parsed = parseRecipe({
       id,
-      name: `${data.itemRecord[item.itemId].name} (${data.locationRecord[source.locationId]?.name ?? source.locationId})`,
-      icon: item.itemId,
+      name: `${data.itemRecord[itemId].name} (${data.locationRecord[source]?.name ?? source})`,
+      icon: itemId,
       time: 3600,
       in: {},
-      out: {
-        [item.itemId]: rational(source.capacity)
-          .div(rational(item.value))
-          .toFraction(false),
-      },
+      out: { [itemId]: quantity.toFraction(false) },
     });
     const recipe: AdjustedRecipe = {
       ...parsed,
@@ -80,13 +97,10 @@ export function addEndfieldTransferRecipes(
     recipeRecord[id] = recipe;
     adjustedRecipe[id] = recipe;
     recipeIds.add(id);
-    recipeIcons[id] = data.iconRecord.item[item.itemId];
-    itemAvailableRecipeIds[item.itemId] = [
-      ...itemAvailableRecipeIds[item.itemId],
-      id,
-    ];
-    itemAvailableIoRecipeIds[item.itemId] = [
-      ...itemAvailableIoRecipeIds[item.itemId],
+    recipeIcons[id] = data.iconRecord.item[itemId];
+    itemAvailableRecipeIds[itemId] = [...itemAvailableRecipeIds[itemId], id];
+    itemAvailableIoRecipeIds[itemId] = [
+      ...itemAvailableIoRecipeIds[itemId],
       id,
     ];
   }

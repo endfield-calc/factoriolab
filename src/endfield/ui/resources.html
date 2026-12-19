@@ -92,7 +92,11 @@
         ></lab-input-number>
       </lab-form-field>
       <lab-checkbox
-        label="endfield.resources.enableTransfer"
+        [label]="
+          plan.mode() === 'bases'
+            ? 'endfield.bases.enableTransfer'
+            : 'endfield.resources.enableTransfer'
+        "
         [disabled]="
           !transferSourceAvailable() && !store.state().transferEnabled
         "

@@ -191,6 +191,119 @@ describe('environment device layout', () => {
     ).toBe(2);
   });
 
+  it('keeps fractional gas loads feasible without rewarding an idle disperser', () => {
+    for (const cost of [1, -1]) {
+      for (const amount of [0, 1e-13, 4, 4.000000001, 4.0000001, 4.0000005])
+        expect(solve([{ id: 'a', amount }], undefined, cost))
+          .withContext(`load ${amount}, cost ${cost}`)
+          .toBe(Math.ceil(amount / 4));
+      for (const [first, second, expected] of [
+        [3.9, 0.1, 1],
+        [1 / 6, 23 / 6, 1],
+        [1 / 6, 23 / 6 + 2 * Number.EPSILON, 2],
+      ])
+        expect(
+          solve(
+            [
+              { id: 'a', amount: first },
+              { id: 'a', amount: second },
+            ],
+            undefined,
+            cost,
+          ),
+        ).toBe(expected);
+    }
+  });
+
+  it('rechecks an indirectly constrained gas load once and restores the count bounds', () => {
+    const model = new Model({ sense: 'min' });
+    const run = model.addVar({ type: 'integer', lb: 0 });
+    const load = model.addVar({ lb: 0 });
+    const fixed = model.addVar({ lb: 0, ub: 0 });
+    const target = model.addConstr({
+      coeffs: [
+        [load, 1],
+        [fixed, 1],
+      ],
+    });
+    const recipe = parseRecipe({
+      id: 'a',
+      name: 'a',
+      time: 1,
+      in: {},
+      out: {},
+    });
+    const sources = [load, fixed].map((variable) => ({ recipe, variable }));
+    const context: EnvironmentModelContext = {
+      runs: {},
+      overrides: {},
+      fieldCapacity: 25,
+      demand: () => ({ runId: 'run' }),
+    };
+    const choices = addEnvironmentLayout(
+      model,
+      context,
+      sources,
+      { run },
+      [],
+      new Set([run]),
+    );
+    for (const [amount, minimum, specified = 0] of [
+      [0, 0],
+      [4, 0],
+      [4, 0, 1 / 6],
+      [4, 0, 4 / 3],
+      [4, 0, 3.8],
+      [4.000000001, 0, 3.8],
+      [4.000000001, 0],
+      [4.000000001, 0, 1 / 6],
+      [4.0000005, 0],
+      [4, 2], // Only the relaxed endpoint can satisfy this extra requirement.
+    ]) {
+      target.bounds = [amount, amount];
+      fixed.bounds = [specified, specified];
+      run.lb = minimum;
+      run.obj = amount <= 4 ? -1 : 1;
+      const bounds = model.vars.map((v) => [v.lb, v.ub]);
+      let attempts = 0;
+      const result = solveEnvironmentCases(
+        model,
+        choices,
+        true,
+        () => {
+          attempts++;
+          const code = model.simplex({ msgLevel: 'off', tolPrimal: 1e-9 });
+          if (code !== 'ok' || model.status !== 'optimal')
+            return [code, model.status];
+          return [
+            model.intopt({ msgLevel: 'off', tolInt: 1e-9 }),
+            model.statusMIP,
+          ];
+        },
+        () =>
+          validateEnvironmentActivity(
+            context,
+            sources,
+            { run },
+            (v) => v.valueMIP,
+          )
+            ? { cost: model.valueMIP, value: run.valueMIP }
+            : undefined,
+      );
+      if (minimum) {
+        expect(result.selected).toBeUndefined();
+        expect(result.numericalUnresolved).toBeTrue();
+      } else {
+        expect(result.selected?.value)
+          .withContext(String(amount))
+          .toBe(Math.ceil(amount / 4));
+      }
+      expect(attempts).toBeLessThanOrEqual(2);
+      expect(result.numericalUnresolved).toBe(attempts === 2);
+      expect(model.vars.map((v) => [v.lb, v.ub])).toEqual(bounds);
+    }
+  });
+
   it('does not treat a 1e-6 machine requirement as zero', () => {
     expect(solve([{ id: 'a', amount: 0.000001 }])).toBe(1);
     expect(solve([{ id: 'a', amount: 1, depth: 4 }])).toBe(4);

@@ -21,6 +21,8 @@ export interface ObjectiveBase {
 interface Objective extends ObjectiveBase {
   id: string;
   recipe?: AdjustedRecipe;
+  /** Derived supply available for production even when machine outputs are reserved. */
+  fixedSupply?: true;
 }
 
 export type ObjectiveState = Objective & RecipeState;

@@ -7,8 +7,8 @@ import type { DraftContextData } from '../adapters/draft-model';
 import type { EndfieldData } from '../domain/game-data';
 import type { BasePlanInput, BasePlanRegion } from './base-solver';
 
-export interface BaseJob extends Omit<BasePlanInput, 'solver' | 'regions'> {
-  regions: Record<string, Omit<BasePlanRegion, 'environment'>>;
+export interface BaseJob extends Omit<BasePlanInput, 'solver' | 'region'> {
+  region: Omit<BasePlanRegion, 'environment'>;
   metadata: EndfieldData['environment'];
   wasmUrl: string;
 }

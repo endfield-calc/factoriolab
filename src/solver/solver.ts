@@ -32,7 +32,6 @@ import {
   addEnvironmentLayout,
   ENVIRONMENT_TOLERANCE,
   EnvironmentChoice,
-  LAYOUT_BOUNDARY_TOLERANCE,
   solveEnvironmentCases,
   validateEnvironmentActivity,
 } from './environment';
@@ -210,7 +209,8 @@ export class Solver {
     };
     if (modelContext) state.modelContext = modelContext;
 
-    // Add item objectives to matrix state
+    // An input alone must not mark its upstream recipes as already visited.
+    const inputs: [string, Rational][] = [];
     for (const obj of objectives) {
       if (isRecipeObjective(obj)) {
         switch (obj.type) {
@@ -240,7 +240,7 @@ export class Solver {
               obj.recipe.produces.has(i),
             )) {
               const rate = capacity.mul(obj.recipe.output[itemId]);
-              this.addItemValue(state.itemValues, itemId, rate, 'in');
+              inputs.push([itemId, rate]);
             }
             break;
           }
@@ -266,7 +266,7 @@ export class Solver {
           }
           case ObjectiveType.Input: {
             // Add item objective value to input, no need to add recipes
-            this.addItemValue(state.itemValues, obj.targetId, obj.value, 'in');
+            inputs.push([obj.targetId, obj.value]);
             break;
           }
           case ObjectiveType.Maximize: {
@@ -298,6 +298,8 @@ export class Solver {
     }
 
     this.addEnvironmentRuns(state);
+    for (const [itemId, rate] of inputs)
+      this.addItemValue(state.itemValues, itemId, rate, 'in');
 
     // Simplify all maximize values to a ratio
     this.simplifyMaximizeValues(state);
@@ -538,7 +540,7 @@ export class Solver {
       // Variables for maximize recipe objectives
       const maximizeRecipeVarRecord: Record<string, Variable> = {};
       // Track net output of items, for item output constraints
-      const itemConstrRecord: Record<string, Constraint> = {};
+      const balances: { target: number; coeffs: [Variable, number][] }[] = [];
       // Track consumption of items, for item limit constraints
       const inputLimitConstrRecord: Record<string, Constraint> = {};
       // Track number of machines for recipe maximization constraints
@@ -759,10 +761,14 @@ export class Solver {
         const values = state.itemValues[itemId];
         const netCoeffs: [Variable, number][] = [];
         const inputCoeffs: [Variable, number][] = [];
-        new Set([
-          ...state.data.itemAvailableIoRecipeIds[itemId],
-          ...environmentRunIds,
-        ]).forEach((recipeId) => {
+        // A fully returned input may be absent from the net I/O index.
+        const matches = values.lim
+          ? recipeIds
+          : new Set([
+              ...state.data.itemAvailableIoRecipeIds[itemId],
+              ...environmentRunIds,
+            ]);
+        matches.forEach((recipeId) => {
           const recipe = state.recipes[recipeId];
           if (recipe == null) return;
 
@@ -777,11 +783,12 @@ export class Solver {
             ]);
           }
 
-          if ((!state.modelContext || values.lim) && recipe.in[itemId]) {
+          const input = (recipe.grossInput ?? recipe.in)[itemId];
+          if (values.lim && input) {
             inputCoeffs.push([
               recipeVarRecord[recipeId],
               modelNumber(
-                recipe.in[itemId].div(recipe.time),
+                input.div(recipe.time),
                 `input coefficient of ${recipeId} for ${itemId}`,
               ),
             ]);
@@ -792,7 +799,11 @@ export class Solver {
           const recipe = obj.recipe;
           const val = recipe.output[itemId];
           if (val?.nonzero()) {
-            if (val.gt(rational.zero) && state.requireMachinesOutput) {
+            if (
+              val.gt(rational.zero) &&
+              state.requireMachinesOutput &&
+              !obj.fixedSupply
+            ) {
               recipeObjectiveOutput[itemId] ??= {};
               recipeObjectiveOutput[itemId][obj.id] = val;
             } else {
@@ -806,11 +817,12 @@ export class Solver {
             }
           }
 
-          if ((!state.modelContext || values.lim) && recipe.in[itemId]) {
+          const input = (recipe.grossInput ?? recipe.in)[itemId];
+          if (values.lim && input) {
             inputCoeffs.push([
               recipeObjectiveVarRecord[obj.id],
               modelNumber(
-                recipe.in[itemId].div(recipe.time),
+                input.div(recipe.time),
                 `input coefficient of objective ${obj.id} for ${itemId}`,
               ),
             ]);
@@ -875,7 +887,9 @@ export class Solver {
           ub: outputBound,
           name: itemId,
         };
-        itemConstrRecord[itemId] = addRow(netConfig);
+        addRow(netConfig);
+        if (state.modelContext)
+          balances.push({ target: outputBound, coeffs: netCoeffs });
 
         if (values.lim) {
           const inputConfig: ModelRowProperties = {
@@ -935,15 +949,41 @@ export class Solver {
         ...environmentIntegers,
       ]);
       const mip = integers.size > 0;
-      let optimalityUncertain = false;
-      const isLayoutBoundary = (name: string): boolean =>
-        name.startsWith('environment-field-count-') ||
-        name.startsWith('environment-installed-count-');
-      const closedRows = rows.map((row) =>
-        isLayoutBoundary(row.name) && row.upper != null
-          ? { ...row, upper: row.upper + LAYOUT_BOUNDARY_TOLERANCE }
-          : row,
-      );
+      // Fixed machines contribute through columns, not the item target.
+      const demands = balances.map(({ target }) => Math.abs(target));
+      for (const { type, value, recipe } of state.recipeObjectives) {
+        if (type !== ObjectiveType.Output || value.isZero()) continue;
+        for (const rate of Object.values(recipe.output))
+          demands.push(Math.abs(rate.toNumber() * value.toNumber()));
+      }
+      const smallFlow = 1e-6;
+      const smallTarget = demands.some((n) => n > 0 && n <= smallFlow);
+      // GLPK exact approximates ordinary fractions. Keep double precision at
+      // integer boundaries in mixed plans and verify the smaller flows below.
+      const refinement =
+        demands.every((n) => n <= smallFlow) && smallTarget
+          ? 'exact'
+          : 'simplex';
+      // Scale the same nonnegative bounds to prevent MIP roundoff from supplying
+      // tiny inputs through negative flows. Keep these rows during preprocessing.
+      if (smallTarget && mip) {
+        for (const variable of m.vars)
+          if (variable.lb === 0 && variable.type === 'continuous')
+            m.addConstr({ coeffs: [[variable, 1e5]], lb: 0 });
+      }
+      // A high-yield recipe may require less input than the absolute LP tolerance.
+      const balanced = (read: (v: Variable) => number): boolean =>
+        balances.every(({ target, coeffs }) => {
+          let actual = 0;
+          let scale = Math.abs(target);
+          for (const [column, rate] of coeffs) {
+            const flow = rate * read(column);
+            actual += flow;
+            scale = Math.max(scale, Math.abs(flow));
+          }
+          return Math.abs(actual - target) <= scale * 1e-8;
+        });
+      let optimalityUncertain = smallTarget && mip;
       const environmentRuns = Object.fromEntries(
         [...environmentRunIds].map((id) => [id, recipeVarRecord[id]]),
       );
@@ -954,21 +994,49 @@ export class Solver {
         Object.values(environmentRuns),
       );
       const start = Date.now();
-      const solveModel = (limitTime?: number): [GlpkReturnCode, Status] => {
+      const solveLinear = (
+        limitTime?: number,
+        algorithm: GlpkAlgorithm = smallTarget ? 'exact' : state.glpkAlgorithm,
+      ): [GlpkReturnCode, Status] => {
         const started = Date.now();
-        let [code, current] = this.glpkSimplex(
+        const result = this.glpkSimplex(
           m,
-          state.glpkAlgorithm,
+          algorithm,
           environmentRunIds.size > 0,
           limitTime,
         );
+        if (
+          result[0] !== 'ok' ||
+          result[1] !== 'optimal' ||
+          algorithm === 'exact' ||
+          balanced((v) => Math.max(0, v.value))
+        )
+          return result;
+        const remaining =
+          limitTime == null ? undefined : limitTime - (Date.now() - started);
+        if (remaining != null && remaining <= 0)
+          return ['time_limit', 'undefined'];
+        return this.glpkSimplex(
+          m,
+          'exact',
+          environmentRunIds.size > 0,
+          remaining,
+        );
+      };
+      const solveModel = (
+        limitTime?: number,
+        preferMachines = false,
+      ): [GlpkReturnCode, Status] => {
+        const started = Date.now();
+        let [code, current] = solveLinear(limitTime);
         if (code === 'ok' && current === 'optimal' && mip) {
           const remaining =
             limitTime == null ? undefined : limitTime - (Date.now() - started);
           if (remaining != null && remaining <= 0)
             return ['time_limit', 'undefined'];
           code = m.intopt({
-            ...(limitTime == null ? branching : undefined),
+            ...(limitTime == null || preferMachines ? branching : undefined),
+            ...(smallTarget ? { preprocessing: 'none' } : {}),
             msgLevel: 'off',
             tolInt: environmentIntegers.size ? 1e-9 : INTEGER_TOLERANCE,
             ...(layouts.length ? { tolObj: FORMATION_COST_TOLERANCE } : {}),
@@ -980,21 +1048,20 @@ export class Solver {
       };
       const capture = (
         limitTime?: number,
+        fixedRoute = false,
       ): ReturnType<typeof validateModelSolution> | undefined => {
         const started = Date.now();
         try {
           const validationRows = layouts.length
-            ? [
-                ...closedRows,
-                ...layouts.flatMap((layout) => layout.dynamicRows),
-              ]
-            : closedRows;
+            ? [...rows, ...layouts.flatMap((layout) => layout.dynamicRows)]
+            : rows;
           let result = validateModelSolution(
             m,
             validationRows,
             integers,
             extension.integerRows,
             mip,
+            fixedRoute,
           );
           const initialCost = result.cost;
           if (mip && environmentRunIds.size) {
@@ -1005,23 +1072,16 @@ export class Solver {
               upper:
                 variable.ub ?? (variable.type === 'binary' ? 1 : undefined),
             }));
-            const boundaries = m.constrs
-              .filter((row) => isLayoutBoundary(row.name) && row.ub != null)
-              .map((row) => ({ row, upper: row.ub }));
             try {
               for (const { variable } of bounds) {
                 const value = checkedModelValue(result.values, variable);
                 variable.bounds = [value, value];
               }
-              for (const { row, upper } of boundaries)
-                if (upper != null) row.ub = upper + LAYOUT_BOUNDARY_TOLERANCE;
-              const [code, status] = this.glpkSimplex(
-                m,
-                state.glpkAlgorithm,
-                true,
+              const [code, status] = solveLinear(
                 limitTime == null
                   ? undefined
                   : Math.max(0, limitTime - (Date.now() - started)),
+                refinement,
               );
               if (code !== 'ok' || status !== 'optimal') return undefined;
               result = validateModelSolution(
@@ -1030,15 +1090,14 @@ export class Solver {
                 integers,
                 extension.integerRows,
                 false,
+                fixedRoute,
               );
-              if (boundaries.length > 0) optimalityUncertain = true;
               if (
                 Math.abs(result.cost - initialCost) >
                 1e-7 * (1 + Math.abs(initialCost))
               )
                 optimalityUncertain = true;
             } finally {
-              for (const { row, upper } of boundaries) row.ub = upper;
               for (const { variable, lower, upper } of bounds)
                 variable.bounds = [lower, upper];
             }
@@ -1102,7 +1161,7 @@ export class Solver {
               m,
               environmentChoices,
               mip,
-              solveModel,
+              () => solveModel(),
               capture,
               probe,
             );
@@ -1115,6 +1174,15 @@ export class Solver {
           returnCode = 'failure';
           status = 'undefined';
         }
+      }
+      const checked =
+        selected ??
+        (state.modelContext && returnCode === 'ok' && status === 'optimal'
+          ? validateModelSolution(m, rows, integers, extension.integerRows, mip)
+          : undefined);
+      if (checked && !balanced((v) => checkedModelValue(checked.values, v))) {
+        returnCode = 'failure';
+        status = 'undefined';
       }
       const time = Date.now() - start;
       const surplus: Record<string, Rational> = {};
@@ -1155,18 +1223,19 @@ export class Solver {
         };
       }
 
-      const checked =
-        selected ??
-        (state.modelContext
-          ? validateModelSolution(m, rows, integers, extension.integerRows, mip)
-          : undefined);
       const cost = mip && checked ? rational(checked.cost) : lpCost;
       const valueOf = (variable: Variable): number => {
         if (!checked) return variable.value;
         return checkedModelValue(checked.values, variable);
       };
+      // Tiny recipe counts also affect the low digits of larger stocks.
+      const preserveFlows =
+        environmentRunIds.size ||
+        smallTarget ||
+        (checked &&
+          [...checked.values.values()].some((v) => v > 0 && v < smallFlow));
       const quantity = (value: number): Rational =>
-        environmentRunIds.size ? modelQuantity(value) : rational(value);
+        preserveFlows ? modelQuantity(value) : rational(value);
 
       // Parse solution
       for (const itemId of itemIds) {
@@ -1226,7 +1295,7 @@ export class Solver {
       state.recipeObjectives = state.recipeObjectives.map((o) =>
         spread(o, {
           value:
-            environmentRunIds.size && o.type === ObjectiveType.Output
+            preserveFlows && o.type === ObjectiveType.Output
               ? o.value
               : quantity(valueOf(recipeObjectiveVarRecord[o.id])),
         }),
@@ -1347,11 +1416,7 @@ export class Solver {
 
     if (output.nonzero()) {
       // Simplify amounts via float parsing
-      if (
-        !(state as ModelSimplexState).environmentRunIds?.length ||
-        output.abs().gte(rational(1n, 1000000n))
-      )
-        output = output.simplify();
+      if (output.abs().gte(rational(1n, 1000000n))) output = output.simplify();
       const step: Step = {
         id: steps.length.toString(),
         itemId,
@@ -1370,8 +1435,11 @@ export class Solver {
          * differs from output by a rounding error, set surplus to the output
          * amount, since that is the more reliable value.
          */
-        const diff = output.sub(solution.surplus[itemId]).simplify();
-        step.surplus = diff.isZero() ? step.items : solution.surplus[itemId];
+        const diff = output.sub(solution.surplus[itemId]);
+        const roundoff = diff.gt(rational.zero)
+          ? diff.toNumber() <= Number.EPSILON * output.toNumber()
+          : diff.simplify().isZero();
+        step.surplus = roundoff ? step.items : solution.surplus[itemId];
       }
     }
   }

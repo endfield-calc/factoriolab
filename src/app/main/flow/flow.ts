@@ -2,18 +2,22 @@ import { Dialog } from '@angular/cdk/dialog';
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
+  DestroyRef,
   ElementRef,
   inject,
   signal,
   viewChild,
 } from '@angular/core';
-import { toObservable } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { FormsModule } from '@angular/forms';
 import { faFileArrowDown, faGear } from '@fortawesome/free-solid-svg-icons';
-import { drag, select, Selection, zoom } from 'd3';
+import { drag, select, Selection, zoom, zoomIdentity, ZoomTransform } from 'd3';
 import ELK, { ElkExtendedEdge, ElkNode } from 'elkjs';
-import { combineLatest, debounceTime, switchMap } from 'rxjs';
+import { combineLatest, debounce, switchMap, tap, timer } from 'rxjs';
 
 import { Button } from '~/components/button/button';
+import { Checkbox } from '~/components/checkbox/checkbox';
 import { FlowSettingsDialog } from '~/components/flow-settings-dialog/flow-settings-dialog';
 import { boxEdgeLine } from '~/d3/box-line/box-line-edge';
 import { BoxEdge, BoxNode } from '~/d3/box-line/models';
@@ -48,11 +52,18 @@ import { FlowSettings } from '~/state/preferences/flow-settings';
 import { PreferencesStore } from '~/state/preferences/preferences-store';
 import { SankeyAlign } from '~/state/preferences/sankey-align';
 import { Translate } from '~/translate/translate';
+import { TranslatePipe } from '~/translate/translate-pipe';
 import { coalesce } from '~/utils/nullish';
 import { spread } from '~/utils/object';
+import { toRecord } from '~/utils/record';
 
 export const SVG_ID = 'lab-flow-svg';
 const NODE_WIDTH = 36;
+type Chart = Selection<SVGSVGElement, unknown, null, undefined>;
+
+function isGroup(node: Node): boolean {
+  return !!(node.expanded || node.simplifiedRecipeNames?.length);
+}
 
 interface ElkGraph extends ElkNode {
   children: BoxNode[];
@@ -61,13 +72,13 @@ interface ElkGraph extends ElkNode {
 
 @Component({
   selector: 'lab-flow',
-  imports: [Button, BaseResults],
+  imports: [FormsModule, Button, Checkbox, BaseResults, TranslatePipe],
   templateUrl: './flow.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex flex-col gap-1 pb-3 sm:gap-2 lg:pb-6' },
 })
 export class Flow {
-  // private readonly destroyRef = inject(DestroyRef);
+  private readonly destroyRef = inject(DestroyRef);
   protected readonly dialog = inject(Dialog);
   protected readonly exporter = inject(Exporter);
   protected readonly flowBuilder = inject(FlowBuilder);
@@ -77,10 +88,15 @@ export class Flow {
   private readonly svgElement =
     viewChild.required<ElementRef<HTMLElement>>('svg');
   private readonly height = window.innerHeight * 0.75;
-  /** Cached mainly for testing */
-  private svg: Selection<SVGSVGElement, unknown, null, undefined> | undefined;
+  private svg?: Chart;
+  private layoutVersion = 0;
+  private anchor?: { id: string; screen?: DOMMatrix | null };
 
   protected readonly selectedId = signal<string | undefined>(undefined);
+  protected readonly flowSettings = this.preferencesStore.flowSettings;
+  protected readonly hasGroups = computed(() =>
+    this.flowBuilder.flowData()?.nodes.some(isGroup),
+  );
 
   private readonly elk = new ELK();
   protected readonly faFileArrowDown = faFileArrowDown;
@@ -90,49 +106,101 @@ export class Flow {
   constructor() {
     combineLatest({
       data: toObservable(this.flowBuilder.flowData),
-      settings: toObservable(this.preferencesStore.flowSettings),
+      settings: toObservable(this.flowSettings),
     })
       .pipe(
-        debounceTime(200),
+        // An older ELK request may finish while the next render is debounced.
+        tap(() => this.layoutVersion++),
+        debounce(() => timer(this.anchor ? 0 : 200)),
         switchMap(({ data, settings }) => this.rebuildChart(data, settings)),
+        takeUntilDestroyed(),
       )
       .subscribe();
+  }
+
+  protected setSimplify(simplify: boolean): void {
+    this.preferencesStore.apply({
+      flowSettings: { ...this.flowSettings(), simplify },
+    });
   }
 
   async rebuildChart(
     flowData: FlowData | null,
     flowSettings: FlowSettings,
   ): Promise<void> {
-    select(`#${SVG_ID} > *`).remove();
+    if (!flowData?.nodes.length) {
+      this.layoutVersion++;
+      this.svg?.remove();
+      this.svg = undefined;
+      this.anchor = undefined;
+      return;
+    }
 
-    if (flowData == null) return;
-
-    if (flowSettings.diagram === FlowDiagram.Sankey)
+    // A Sankey needs flow to size its nodes. Hidden inputs can leave none.
+    if (flowSettings.diagram === FlowDiagram.Sankey && flowData.links.length)
       this.rebuildSankey(flowData, flowSettings);
     else await this.rebuildBoxLine(flowData, flowSettings);
   }
 
   private nodeTitle(node: Node): string {
-    return node.simplifiedRecipeNames?.length
-      ? `${node.name}\n${this.translate.get('flowSettings.simplifiedNode')}\n${node.simplifiedRecipeNames.join(', ')}`
-      : node.name;
+    const name =
+      node.sourceLabel &&
+      node.recipeObjectiveId &&
+      /^\d+$/.test(node.recipeObjectiveId)
+        ? `${node.name} #${node.recipeObjectiveId}`
+        : node.name;
+    if (node.expanded)
+      return `${name}\n${this.translate.get('flowSettings.collapseGroup')}`;
+    if (!node.simplifiedRecipeNames?.length) return name;
+    const lines = [name];
+    if (node.internalRate)
+      lines.push(
+        this.translate.get('flowSettings.internalRate', {
+          rate: node.internalRate,
+        }),
+      );
+    return [
+      ...lines,
+      this.translate.get('flowSettings.expandGroup'),
+      this.translate.get('flowSettings.simplifiedNode'),
+      node.simplifiedRecipeNames.join(', '),
+    ].join('\n');
+  }
+
+  private createSvg(width: number, height: number): Chart {
+    // Keep the interactive chart visible until its replacement is ready.
+    this.svg?.remove();
+    return select(this.svgElement().nativeElement)
+      .append('svg')
+      .attr('viewBox', `0 0 ${width} ${height}`)
+      .attr('class', 'min-h-[75dvh]');
   }
 
   rebuildSankey(flowData: FlowData, flowSettings: FlowSettings): void {
+    this.layoutVersion++;
     let layout = this.getLayout(flowSettings.sankeyAlign, 1, 1);
     let skGraph = this.getGraph(layout, flowData);
     const columns = Math.max(...skGraph.nodes.map((d) => coalesce(d.depth, 0)));
     const width = (columns + 1) * NODE_WIDTH + columns * NODE_WIDTH * 3;
-    const height = Math.min(this.height, width * 0.75);
+    // Collapsing chains makes the diagram shallow. Reserve vertical space
+    // for each product even if many products now share a single layer.
+    const rows = flowSettings.simplify
+      ? Math.max(
+          ...Array.from(
+            Map.groupBy(skGraph.nodes, (d) => d.x0).values(),
+            (layer) => layer.length,
+          ),
+        )
+      : 0;
+    const height = Math.max(
+      Math.min(this.height, width * 0.75),
+      rows * 48 + 10,
+    );
     layout = this.getLayout(flowSettings.sankeyAlign, width, height);
+    if (flowSettings.simplify) layout.nodePadding(16);
     skGraph = this.getGraph(layout, flowData);
 
-    const svg = select(this.svgElement().nativeElement)
-      .append('svg')
-      .attr('viewBox', `0 0 ${width.toString()} ${height.toString()}`)
-      .attr('class', 'min-h-[75dvh]');
-
-    svg.call(zoom<SVGSVGElement, unknown>().on('zoom', this.zoomHandler(svg)));
+    const svg = this.createSvg(width, height);
 
     // Draw links (draw first so nodes are drawn over them)
     const link = svg
@@ -140,7 +208,7 @@ export class Flow {
       .attr('fill', 'none')
       .attr('stroke-opacity', 0.6)
       .style('will-change', 'opacity')
-      .selectAll('g')
+      .selectAll<SVGGElement, unknown>('g')
       .data(skGraph.links)
       .join('g')
       .attr('class', 'mix-blend-multiply');
@@ -161,15 +229,16 @@ export class Flow {
       .attr('stroke', (l) => l.color)
       .attr('stroke-width', (l) => Math.max(1, coalesce(l.width, 0)));
 
-    svg
+    const labels = svg
       .append('g')
-      .selectAll('text')
+      .selectAll<SVGTextElement, unknown>('text')
       .data(skGraph.links)
       .join('text')
       .attr(
         'class',
         'fill-white text-xs text-shadow-sm text-shadow-black translate-y-2',
-      )
+      );
+    labels
       .append('textPath')
       .attr('startOffset', '4px')
       .attr('href', (l) => `#${l.index.toString()}`)
@@ -185,7 +254,6 @@ export class Flow {
       .attr('class', 'overflow-visible')
       .attr('x', (d) => coalesce(d.x0, 0))
       .attr('y', (d) => coalesce(d.y0, 0))
-      .on('click', this.clickHandler())
       .call(
         drag<SVGSVGElement, SankeyNode<Node, Link>>()
           .subject((d) => d as SankeyNode<Node, Link>)
@@ -221,6 +289,8 @@ export class Flow {
           }),
       );
 
+    node.append('title').text((d) => this.nodeTitle(d));
+
     // Node rect
     node
       .append('rect')
@@ -229,17 +299,7 @@ export class Flow {
       .attr('y', 1)
       .attr('height', (d) => this.nodeHeight(d))
       .attr('width', (d) => coalesce(d.x1, 0) - coalesce(d.x0, 0))
-      .attr('fill', (d) => d.color)
-      .append('title')
-      .text((d) => this.nodeTitle(d));
-
-    node
-      .filter((d) => !!d.simplifiedRecipeNames?.length)
-      .append('text')
-      .attr('class', 'pointer-events-none fill-white text-xs font-bold')
-      .attr('x', 2)
-      .attr('y', 11)
-      .text('+');
+      .attr('fill', (d) => d.color);
 
     // Node image (for rect height >= 16px)
     const imageNode = node.filter((d) => this.nodeHeight(d) >= 32);
@@ -339,29 +399,40 @@ export class Flow {
       .attr('y', (d) => this.imageOffset(d) + 32)
       .text((d) => d.text);
 
-    this.svg = svg;
+    if (flowSettings.simplify)
+      this.highlightRoutes(node, link, labels, (d) => flowData.links[d.index]);
+    this.finishChart(svg, node, (d) => this.nodeHeight(d));
   }
 
   async rebuildBoxLine(
     flow: FlowData,
     flowSettings: FlowSettings,
   ): Promise<void> {
+    const version = ++this.layoutVersion;
+    const routed =
+      flowSettings.simplify && flowSettings.elkAlgorithm === 'layered';
     const graph: ElkGraph = {
       id: 'root',
-      layoutOptions: { 'elk.algorithm': flowSettings.elkAlgorithm },
+      layoutOptions: {
+        'elk.algorithm': flowSettings.elkAlgorithm,
+        ...(routed && {
+          'elk.layered.spacing.nodeNodeBetweenLayers': '40',
+          'elk.layered.layering.strategy': 'LONGEST_PATH_SOURCE',
+        }),
+      },
       children: flow.nodes.map((n) => ({ ...n, ...{ width: 38, height: 38 } })),
-      edges: flow.links.map((n) => ({
+      edges: flow.links.map((n, index) => ({
         ...n,
-        ...{
-          id: n.source + '|' + n.target,
-          sources: [n.source],
-          targets: [n.target],
-        },
+        id: `flow-edge-${index}`,
+        sources: [n.source],
+        targets: [n.target],
       })),
     };
     const result = await this.elk.layout(graph);
 
     if (
+      this.destroyRef.destroyed ||
+      version !== this.layoutVersion ||
       result.children == null ||
       result.edges == null ||
       result.width == null ||
@@ -369,32 +440,22 @@ export class Flow {
     )
       return;
 
-    const boxes = result.children;
-    const edges = flow.links.map(
-      (l): BoxEdge =>
-        spread<BoxEdge>(l as unknown as BoxEdge, {
-          id: `${l.source}|${l.target}`,
-          sourceNode: boxes.find((b) => b.id === l.source),
-          targetNode: boxes.find((b) => b.id === l.target),
-        }),
-    );
+    const boxes = toRecord(result.children);
+    const edges: BoxEdge[] = result.edges.map((edge) => ({
+      ...edge,
+      sourceNode: boxes[edge.source],
+      targetNode: boxes[edge.target],
+      section: routed ? edge.sections?.[0] : undefined,
+    }));
 
-    const svg = select(this.svgElement().nativeElement)
-      .append('svg')
-      .attr(
-        'viewBox',
-        `0 0 ${result.width.toString()} ${result.height.toString()}`,
-      )
-      .attr('class', 'min-h-[75dvh]');
-
-    svg.call(zoom<SVGSVGElement, unknown>().on('zoom', this.zoomHandler(svg)));
+    const svg = this.createSvg(result.width, result.height);
 
     // Draw edges (draw first so nodes are drawn over them)
     const edge = svg
       .append('g')
       .attr('fill', 'none')
       .style('will-change', 'opacity')
-      .selectAll('g')
+      .selectAll<SVGGElement, unknown>('g')
       .data(edges)
       .join('g')
       .attr('class', 'mix-blend-multiply');
@@ -429,16 +490,17 @@ export class Flow {
       .attr('id', (e) => e.id)
       .attr('d', (e) => boxEdgeLine(0, true)(e));
 
-    svg
+    const labels = svg
       .append('g')
-      .selectAll('text')
+      .selectAll<SVGTextElement, unknown>('text')
       .data(edges)
       .join('text')
       .attr('dy', '-2px')
       .attr(
         'class',
         'fill-gray-50 text-[6px] text-shadow-md text-shadow-gray-950',
-      )
+      );
+    labels
       .append('textPath')
       .attr('startOffset', '50%')
       .style('text-anchor', 'middle')
@@ -455,7 +517,6 @@ export class Flow {
       .attr('class', 'overflow-visible')
       .attr('x', (d) => coalesce(d.x, 0))
       .attr('y', (d) => coalesce(d.y, 0))
-      .on('click', this.clickHandler())
       .call(
         drag<SVGSVGElement, Node & ElkNode>()
           .subject((d) => d as Node & ElkNode)
@@ -463,10 +524,18 @@ export class Flow {
             d.y = coalesce(d.y, 0) + event.dy;
             d.x = coalesce(d.x, 0) + event.dx;
             select(this).attr('x', d.x).attr('y', d.y);
-            path.attr('d', (e) => boxEdgeLine(5)(e));
-            textPath.attr('d', (e) => boxEdgeLine(0, true)(e));
+            // Only routes incident to the dragged node have stale endpoints.
+            const moved = (e: BoxEdge): boolean =>
+              e.sourceNode === d || e.targetNode === d;
+            path.filter(moved).attr('d', (e) => {
+              e.section = undefined;
+              return boxEdgeLine(5)(e);
+            });
+            textPath.filter(moved).attr('d', (e) => boxEdgeLine(0, true)(e));
           }),
       );
+
+    node.append('title').text((d) => this.nodeTitle(d));
 
     // Node rect
     node
@@ -478,17 +547,7 @@ export class Flow {
       .attr('rx', 2)
       .attr('height', 36)
       .attr('width', 36)
-      .attr('fill', (d) => d.color)
-      .append('title')
-      .text((d) => this.nodeTitle(d));
-
-    node
-      .filter((d) => !!d.simplifiedRecipeNames?.length)
-      .append('text')
-      .attr('class', 'pointer-events-none fill-white text-xs font-bold')
-      .attr('x', 2)
-      .attr('y', 11)
-      .text('+');
+      .attr('fill', (d) => d.color);
 
     // Node image
     node
@@ -587,7 +646,46 @@ export class Flow {
       .attr('x', 19)
       .text((d) => d.text);
 
-    this.svg = svg;
+    if (flowSettings.simplify)
+      this.highlightRoutes(node, edge, labels, (d) => d);
+    this.finishChart(svg, node, () => 38);
+  }
+
+  private highlightRoutes<D extends Node, E>(
+    nodes: Selection<SVGSVGElement, D, SVGGElement, unknown>,
+    edges: Selection<SVGGElement, E, SVGGElement, unknown>,
+    labels: Selection<SVGTextElement, E, SVGGElement, unknown>,
+    original: (edge: E) => Link,
+  ): void {
+    const links = edges.data().map(original);
+    const incoming = Map.groupBy(links, (l) => l.target);
+    const outgoing = Map.groupBy(links, (l) => l.source);
+    nodes
+      .on('mouseenter', (_, node) => {
+        // Each Set visits newly added nodes once. Keep the two directions
+        // separate so a shared input never leads to a sibling product.
+        const upstream = new Set([node.id]);
+        const downstream = new Set([node.id]);
+        for (const id of upstream)
+          for (const l of incoming.get(id) ?? []) upstream.add(l.source);
+        for (const id of downstream)
+          for (const l of outgoing.get(id) ?? []) downstream.add(l.target);
+
+        const opacity = (edge: E): number | null => {
+          const { source, target } = original(edge);
+          return upstream.has(target) || downstream.has(source) ? null : 0.15;
+        };
+        nodes.attr('opacity', (d) =>
+          upstream.has(d.id) || downstream.has(d.id) ? null : 0.15,
+        );
+        edges.attr('opacity', opacity);
+        labels.attr('opacity', opacity);
+      })
+      .on('mouseleave', () => {
+        nodes.attr('opacity', null);
+        edges.attr('opacity', null);
+        labels.attr('opacity', null);
+      });
   }
 
   private getLayout(
@@ -637,18 +735,110 @@ export class Flow {
     return (num(d.y1) - num(d.y0)) / 2 - 32 / 2;
   }
 
-  private zoomHandler(
-    svg: Selection<SVGSVGElement, unknown, null, undefined>,
-  ): (e: { transform: string }) => void {
-    return (e: { transform: string }) => {
-      svg.selectAll('svg > g').attr('transform', e.transform);
-    };
+  private finishChart<D extends Node>(
+    svg: Chart,
+    nodes: Selection<SVGSVGElement, D, SVGGElement, unknown>,
+    height: (d: D) => number,
+  ): void {
+    this.svg = svg;
+    nodes.on('click', this.activateNode);
+    const groups = nodes
+      .filter(isGroup)
+      .attr('width', 38)
+      .attr('height', (d) => Math.max(1, height(d)))
+      .attr('role', 'button')
+      .attr('tabindex', 0)
+      .attr('aria-label', (d) => this.nodeTitle(d))
+      .attr('aria-expanded', (d) => !!d.expanded)
+      .classed('cursor-pointer', true)
+      .on('keydown', this.activateNode)
+      .on('dblclick', (event: MouseEvent) => {
+        event.stopPropagation();
+      });
+
+    // Draw above the icons, leaving the lower half for objective and rate labels.
+    const badge = groups
+      .append('g')
+      .attr('aria-hidden', 'true')
+      .attr(
+        'transform',
+        (d) => `translate(1,${Math.max(-4, height(d) / 2 - 16)})`,
+      );
+    const label = (d: Node): string =>
+      d.expanded ? '−' : `+${d.simplifiedRecipeNames?.length ?? 0}`;
+    const width = (d: Node): number => 7 * label(d).length + 7;
+    badge
+      .append('rect')
+      .attr('width', width)
+      .attr('height', 14)
+      .attr('rx', 5)
+      .attr('fill', '#111827')
+      .attr('stroke', '#fff');
+    badge
+      .append('text')
+      .attr('text-anchor', 'middle')
+      .attr('x', (d) => width(d) / 2)
+      .attr('y', 11)
+      .attr('class', 'fill-white text-[11px] font-bold select-none')
+      .text(label);
+
+    const behavior = zoom<SVGSVGElement, unknown>().on(
+      'zoom',
+      ({ transform }: { transform: ZoomTransform }) => {
+        svg.selectChildren('g').attr('transform', transform.toString());
+      },
+    );
+    svg.call(behavior);
+
+    const anchor = this.anchor;
+    this.anchor = undefined;
+    if (!anchor) return;
+    // A shared step can stay visible in a second open group. In that case
+    // the first node loses its badge but still anchors the viewport.
+    const target = nodes.filter((d) => d.id === anchor.id).node();
+    if (!target) return;
+
+    // The new viewBox may scale the entire SVG differently. Match the badge's
+    // screen position and size, including any prior zoom or node dragging.
+    const base = svg.node()?.getScreenCTM();
+    const current =
+      target.querySelector('g')?.getScreenCTM() ?? target.getScreenCTM();
+    if (base?.a && current && anchor.screen?.a) {
+      const before = base.inverse().multiply(anchor.screen);
+      const after = base.inverse().multiply(current);
+      const transform = zoomIdentity
+        .translate(before.e, before.f)
+        .scale(before.a)
+        .translate(-after.e, -after.f);
+      behavior.transform(svg, transform);
+    }
+    if (target.hasAttribute('tabindex')) target.focus({ preventScroll: true });
   }
 
-  private clickHandler(): (e: Event, d: { stepId: string }) => void {
-    return (e: Event, d: { stepId: string }) => {
-      if (e.defaultPrevented) return;
-      this.selectedId.set(d.stepId);
-    };
-  }
+  private readonly activateNode = (
+    event: MouseEvent | KeyboardEvent,
+    node: Node,
+  ): void => {
+    // D3 suppresses the click after a drag.
+    if (event.defaultPrevented) return;
+    if (event instanceof KeyboardEvent) {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      if (event.repeat) return;
+    }
+    if (
+      isGroup(node) &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey
+    ) {
+      const target = event.currentTarget as SVGSVGElement;
+      this.anchor = {
+        id: node.id,
+        screen: target.querySelector('g')?.getScreenCTM(),
+      };
+      this.flowBuilder.toggleGroup(node.id);
+    } else this.selectedId.set(node.stepId);
+  };
 }

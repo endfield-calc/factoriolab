@@ -107,12 +107,7 @@ export class Normalization {
           const amount = val.mul(quantity);
           const itemStep = steps.find((s) => s.itemId === itemId);
           if (itemStep != null)
-            this.addEntityValue(
-              itemStep,
-              'parents',
-              step.id,
-              amount.simplify(),
-            );
+            this.addEntityValue(itemStep, 'parents', step.id, amount);
         }
       }
       for (const [itemId, val] of toRecordEntries(recipe.out)) {
@@ -124,7 +119,7 @@ export class Normalization {
               step,
               'outputs',
               itemId,
-              amount.div(itemStep.items).simplify(),
+              amount.div(itemStep.items),
             );
           }
         }
@@ -141,7 +136,10 @@ export class Normalization {
   ): void {
     if (step.recipeId) {
       if (step.recipeObjectiveId)
-        step.recipeSettings = objectiveRecord[step.recipeObjectiveId];
+        // Base orders share the region's adjusted machine settings.
+        step.recipeSettings =
+          objectiveRecord[step.recipeObjectiveId] ??
+          recipeSettings[step.recipeId];
       else step.recipeSettings = recipeSettings[step.recipeId];
     }
   }
@@ -419,6 +417,8 @@ export class Normalization {
     parentId: string,
     value: Rational,
   ): void {
+    // Keep tiny flows and shares that the display fraction would round to zero.
+    if (value.abs().gte(rational(1n, 1000000n))) value = value.simplify();
     const obj = step[key];
     if (!obj) step[key] = { [parentId]: value };
     else if (obj[parentId]) obj[parentId] = obj[parentId].add(value);

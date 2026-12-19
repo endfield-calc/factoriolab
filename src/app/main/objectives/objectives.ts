@@ -138,6 +138,23 @@ export class Objectives {
         : this.picker.pickItem(objective.targetId);
     targetId.subscribe((targetId) => {
       this.objectivesStore.updateRecord(objective.id, { targetId });
+      if (objective.unit !== ObjectiveUnit.Machines) return;
+
+      // Keep the shared objective in sync when adjustment replaces a stale machine.
+      const saved = this.objectivesStore.state()[objective.id]?.machineId;
+      if (
+        saved != null &&
+        this.objectives().find((o) => o.id === objective.id)?.machineId !==
+          saved
+      )
+        this.objectivesStore.removeRecordFields(
+          objective.id,
+          'machineId',
+          'fuelId',
+          'modules',
+          'beacons',
+          'overclock',
+        );
     });
   }
 }

@@ -17,11 +17,7 @@ import { SettingsStore } from '~/state/settings/settings-store';
 import { TranslatePipe } from '~/translate/translate-pipe';
 import { updateSetIds } from '~/utils/set';
 
-import {
-  BasePlanStore,
-  regionIds,
-  regionResourceRates,
-} from '../bases/base-plan';
+import { BasePlanStore, regionResourceRates } from '../bases/base-plan';
 import {
   EndfieldDomain,
   EndfieldName,
@@ -95,7 +91,7 @@ export class EndfieldResources {
     transferSourceOptions(
       this.settingsStore.transferData(),
       this.plan.mode() === 'bases'
-        ? new Set(regionIds)
+        ? new Set([this.plan.region()])
         : this.settingsStore.settings().locationIds,
     ).map((source) => ({
       value: source.locationId,

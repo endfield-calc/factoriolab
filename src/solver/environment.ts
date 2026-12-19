@@ -34,6 +34,21 @@ export interface EnvironmentDemand {
   readonly formation?: { readonly id: string; readonly projections: number };
 }
 
+/** Recover split fractions such as 1/6 + 23/6 without snapping a load just above four. */
+function machineLoad(value: number, variable: Variable): Rational {
+  const load = Math.max(0, value);
+  const fraction = rational(load);
+  // Subtraction can leave a rounding error on a fractional remainder (4 − 3.8).
+  // Preserve fixed loads and the side of every integer boundary.
+  const tolerance =
+    variable.lb !== variable.ub && !fraction.isInteger()
+      ? Number.EPSILON * Math.max(1, load)
+      : 0;
+  return Math.abs(fraction.toNumber() - load) <= tolerance
+    ? fraction
+    : modelDecimal(load);
+}
+
 /** Independently reconstruct the physical counts from solved recipe values. */
 export function validateEnvironmentActivity(
   context: EnvironmentModelContext,
@@ -53,7 +68,7 @@ export function validateEnvironmentActivity(
     if (!Number.isFinite(raw)) return false;
     if (demand.formation && (!Number.isSafeInteger(raw) || raw < 0))
       return false;
-    const value = modelDecimal(Math.max(0, raw));
+    const value = machineLoad(raw, source.variable);
     if (demand.formation) {
       const groups =
         formations.get(demand.runId) ??
@@ -142,11 +157,32 @@ export function validateEnvironmentActivity(
   return true;
 }
 interface Bound {
-  row: Constraint;
+  row: Constraint | Variable;
   lb?: number;
   ub?: number;
 }
-export type EnvironmentChoice = Bound[][];
+export type EnvironmentChoice = Bound[][] & {
+  /** Only used after the independent check rejects the relaxed solution. */
+  retry?: () => Bound[];
+};
+export type EnvironmentOutcome = [GlpkReturnCode, Status, EnvironmentChoice?];
+
+export function satisfiesChoice(
+  choice: EnvironmentChoice,
+  mip: boolean,
+  relativeTolerance = 0,
+): boolean {
+  return choice.some((bounds) =>
+    bounds.every(({ row, lb, ub }) => {
+      const value = mip ? row.valueMIP : row.value;
+      const tolerance = 1e-10 + relativeTolerance * Math.abs(value);
+      return (
+        (lb == null || value >= lb - tolerance) &&
+        (ub == null || value <= ub + tolerance)
+      );
+    }),
+  );
+}
 export type CostOrder = 'equal' | 'cheaper' | 'higher' | 'uncertain';
 export interface EnvironmentResult<T> {
   returnCode: GlpkReturnCode;
@@ -158,15 +194,12 @@ export interface EnvironmentResult<T> {
 /** Numeric activation threshold; GLPK's primal tolerance must be smaller. */
 export const ENVIRONMENT_TOLERANCE = 1e-12;
 const MANUAL_DEMAND_SCALE = 1e6;
-/** Preserve the validated integer-boundary tolerance of the compact layout. */
-export const LAYOUT_BOUNDARY_TOLERANCE = 1e-6;
-
 /** Resolve the disjunctions without imposing artificial upper bounds on recipes. */
 export function solveEnvironmentCases<T extends { readonly cost: number }>(
   model: Model,
   choices: EnvironmentChoice[],
   mip: boolean,
-  solve: () => [GlpkReturnCode, Status],
+  solve: (pending?: EnvironmentChoice[]) => EnvironmentOutcome,
   capture: () => T | undefined,
   probeUnbounded?: () => [GlpkReturnCode, Status],
   layoutConflict?: () => EnvironmentChoice | undefined,
@@ -174,7 +207,11 @@ export function solveEnvironmentCases<T extends { readonly cost: number }>(
   search?: {
     initialChoice?: EnvironmentChoice;
     /** Without a checked candidate, compare the current relaxation's lower bound. */
-    compare?: (candidate: T | undefined, previous: T) => CostOrder;
+    compare?: (
+      candidate: T | undefined,
+      previous: T,
+      bound?: ReadonlyMap<Variable, number>,
+    ) => CostOrder;
   },
 ): EnvironmentResult<T> {
   const objective = model.vars.filter((variable) => variable.obj !== 0);
@@ -197,18 +234,20 @@ export function solveEnvironmentCases<T extends { readonly cost: number }>(
   let failure: [GlpkReturnCode, Status] = ['ok', 'no_feasible'];
   let unresolved: [GlpkReturnCode, Status] | undefined;
   let rootBound: number | undefined;
+  let rootValues: ReadonlyMap<Variable, number> | undefined;
   let first = true;
   const exactChoices: EnvironmentChoice[] = [];
-  const satisfies = (bound: Bound): boolean => {
-    const value = mip ? bound.row.valueMIP : bound.row.value;
-    return (
-      (bound.lb == null || value >= bound.lb - 1e-10) &&
-      (bound.ub == null || value <= bound.ub + 1e-10)
-    );
-  };
   const visit = (pending: EnvironmentChoice[], exactDepth = 0): void => {
     if (selected != null && rootBound != null && selected.cost <= rootBound)
       return;
+    // A validated plan at the root relaxation's cost also covers sibling
+    // branches. Compare the routes before rounding the two totals.
+    if (selected && rootValues && search?.compare) {
+      const order = search.compare(undefined, selected, rootValues);
+      if (order === 'uncertain' || order === 'higher')
+        numericalUnresolved = true;
+      if (order !== 'cheaper') return;
+    }
     const root = first;
     first = false;
     // A bound obtained inside one alternative cannot prune its siblings.
@@ -216,7 +255,13 @@ export function solveEnvironmentCases<T extends { readonly cost: number }>(
       branch(search.initialChoice, pending, exactDepth);
       return;
     }
-    const [code, status] = solve();
+    // Keep the root integer bound. A child LP can choose a split, never a plan.
+    const [code, status, split] = solve(root ? undefined : pending);
+    if (split) {
+      branch(split, pending, exactDepth);
+      return;
+    }
+    const alternatives = pending.filter((entry) => !entry.retry);
     let choice: EnvironmentChoice | undefined;
     let nextExactDepth = exactDepth;
     if (code === 'time_limit' || code === 'stopped') {
@@ -226,15 +271,18 @@ export function solveEnvironmentCases<T extends { readonly cost: number }>(
     if (code === 'ok' && status === 'optimal') {
       const cost = mip ? model.valueMIP : model.value;
       // Large fixed costs or cancelling terms can hide the route price in a floating total.
+      if (root && search?.compare) {
+        rootValues = new Map(
+          objective.map((v) => [v, mip ? v.valueMIP : v.value]),
+        );
+      }
       if (!search?.compare) {
         if (root) rootBound = cost;
         if (selected != null && cost >= selected.cost) return;
       }
       choice =
-        pending.find(
-          (alternatives) =>
-            !alternatives.some((bounds) => bounds.every(satisfies)),
-        ) ?? layoutConflict?.();
+        alternatives.find((entry) => !satisfiesChoice(entry, mip)) ??
+        layoutConflict?.();
       // A conflict may keep adding fields without an upper bound. Stop once
       // even the relaxed layout cannot improve the checked production plan.
       if (choice && selected && search?.compare) {
@@ -267,7 +315,15 @@ export function solveEnvironmentCases<T extends { readonly cost: number }>(
           }
           return;
         }
-        choice = pending[0];
+        const corrections = pending.flatMap((entry) => entry.retry?.() ?? []);
+        if (corrections.length) {
+          // Retry once, without the callbacks. Different loads can require other
+          // counts, so this restricted solve cannot certify the original optimum.
+          numericalUnresolved = true;
+          branch([corrections], alternatives, nextExactDepth);
+          return;
+        }
+        choice = alternatives[0];
         if (!choice) {
           numericalUnresolved = true;
           return;
@@ -280,7 +336,7 @@ export function solveEnvironmentCases<T extends { readonly cost: number }>(
       failure = [code, status];
       return;
     } else {
-      choice = pending[0];
+      choice = alternatives[0];
       if (
         !choice &&
         code === 'ok' &&
@@ -325,12 +381,15 @@ export function solveEnvironmentCases<T extends { readonly cost: number }>(
           possible = false;
           break;
         }
-        row.setBounds(lower, upper);
+        row.bounds = [lower, upper];
       }
-      if (possible) visit(rest, nextExactDepth);
-      bounds.forEach(({ row }, index) => {
-        row.setBounds(...previous[index]);
-      });
+      try {
+        if (possible) visit(rest, nextExactDepth);
+      } finally {
+        bounds.forEach(({ row }, index) => {
+          row.bounds = [...previous[index]];
+        });
+      }
       if (unresolved) return;
     }
   };
@@ -353,6 +412,20 @@ interface FormationRun {
   groups: Map<string, FormationGroup>;
   inputs: FormationRates;
   outputs: FormationRates;
+}
+
+function installedMachines(
+  variables: Variable[],
+  valueOf: (variable: Variable) => number | undefined,
+): number | undefined {
+  let total = rational.zero;
+  for (const variable of variables) {
+    const value = valueOf(variable);
+    if (value == null || !Number.isFinite(value)) return;
+    total = total.add(machineLoad(value, variable));
+  }
+  const count = total.ceil().toNumber();
+  return Number.isSafeInteger(count) ? count : undefined;
 }
 
 /** Add automatic layouts and manual, conditional device counts to the same material model. */
@@ -446,15 +519,17 @@ export function addEnvironmentLayout(
       whenUsed(id, [...groups.values()].flat(), override);
       continue;
     }
-    const installed: Variable[] = [];
+    const installed: { count: Variable; variables: Variable[] }[] = [];
     for (const [recipeId, variables] of groups) {
       const count = model.addVar({
         name: `environment-installed-${recipeId}`,
         type: 'integer',
-        lb: 0,
+        // A fixed load gives an exact count even below GLPK's integer tolerance.
+        lb: installedMachines(variables, (v) => v.lb) ?? 0,
+        ub: installedMachines(variables, (v) => v.ub),
       });
       integers.add(count);
-      installed.push(count);
+      installed.push({ count, variables });
       addModelRow(
         model,
         {
@@ -464,7 +539,9 @@ export function addEnvironmentLayout(
             ...variables.map<[Variable, number]>((variable) => [variable, -1]),
           ],
           lb: 0,
-          ub: 1 - LAYOUT_BOUNDARY_TOLERANCE,
+          // Keep every fractional load feasible. validateEnvironmentActivity
+          // checks the actual number of dispersers at the shared endpoint.
+          ub: 1,
         },
         rows,
       );
@@ -475,13 +552,29 @@ export function addEnvironmentLayout(
         name: `environment-gas-${id}`,
         coeffs: [
           [runs[id], 4],
-          ...installed.map<[Variable, number]>((variable) => [variable, -1]),
+          ...installed.map<[Variable, number]>(({ count }) => [count, -1]),
         ],
         lb: 0,
         ub: 3,
       },
       rows,
     );
+    if (installed.some(({ count }) => count.lb !== count.ub)) {
+      const endpoint: EnvironmentChoice = [];
+      endpoint.retry = (): Bound[] => {
+        const bounds: Bound[] = [];
+        let machines = 0;
+        for (const { count: row, variables } of installed) {
+          const count = installedMachines(variables, (v) => v.valueMIP);
+          if (count == null) return [];
+          machines += count;
+          if (row.valueMIP !== count)
+            bounds.push({ row, lb: count, ub: count });
+        }
+        return runs[id].valueMIP === Math.ceil(machines / 4) ? [] : bounds;
+      };
+      choices.push(endpoint);
+    }
   }
   for (const [id, { groups, inputs, outputs }] of formations) {
     const override = context.overrides[id];

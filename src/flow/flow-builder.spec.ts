@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
+import { BasePlanStore } from '~/endfield/bases/base-plan';
 import { rational } from '~/rational/rational';
 import { Step } from '~/solver/step';
 import { initialColumnsState } from '~/state/preferences/columns-state';
@@ -18,6 +19,7 @@ import { TestModule } from '~/tests/test-module';
 import { spread } from '~/utils/object';
 
 import { FlowBuilder, MIN_LINK_VALUE } from './flow-builder';
+import { FlowData } from './flow-data';
 
 describe('FlowService', () => {
   let service: FlowBuilder;
@@ -60,6 +62,10 @@ describe('FlowService', () => {
       expect(service['recipeNodeId']('recipe', 'obj')).toEqual('m|recipe');
       expect(service['recipeNodeId']('recipe', 'ef:resource:iron_ore')).toBe(
         'm|ef:resource:iron_ore',
+      );
+      TestBed.inject(BasePlanStore).apply({ mode: 'bases' });
+      expect(service['recipeNodeId']('recipe', '1')).not.toEqual(
+        service['recipeNodeId']('recipe', '2'),
       );
     });
   });
@@ -193,6 +199,54 @@ describe('FlowService', () => {
       ).toEqual(jasmine.objectContaining({ text: '45/m', value: 45 }));
     });
 
+    it('expands matching process ids only in the chosen base, preserving actual rates', () => {
+      const { data, steps, preferences } = sharedIntermediate();
+      const build = (scope: string): ReturnType<FlowBuilder['buildGraph']> =>
+        service.buildGraph(
+          steps,
+          '/m',
+          mocks.settingsStore.settings(),
+          preferences,
+          data,
+          new Set(),
+          scope,
+        );
+      const original = build('A');
+      service.toggleGroup('A|r|a');
+      const expanded = build('A');
+      expect(
+        expanded.nodes.find((node) => node.id === 'r|a')?.expanded,
+      ).toBeTrue();
+      expect(
+        expanded.links.find((edge) => edge.target === 'r|basic')?.text,
+      ).toBe('75/m');
+      expect(expanded.links.find((edge) => edge.target === 'r|b')?.text).toBe(
+        '12/m',
+      );
+      expect(build('B')).toEqual(original);
+      service.collapseAll();
+      expect(build('A')).toEqual(original);
+    });
+
+    it('folds dedicated intermediate assembly but keeps the final machine', () => {
+      const { data, steps, preferences } = sharedIntermediate();
+      steps.find((s) => s.id === 'basic')!.recipeSettings = {
+        machineId: 'manufacturing-machine',
+      };
+      steps.find((s) => s.id === 'mid')!.parents = { a: rational.one };
+      const graph = service.buildGraph(
+        steps,
+        '/m',
+        mocks.settingsStore.settings(),
+        preferences,
+        data,
+      );
+      expect(
+        graph.nodes.find((n) => n.id === 'r|a')?.simplifiedRecipeNames,
+      ).toEqual(['basic']);
+      expect(graph.links.find((l) => l.target === 'r|a')?.text).toBe('100/m');
+    });
+
     it('uses the same exact split for percent labels and link widths', () => {
       const { data, steps, preferences } = sharedIntermediate();
       const graph = service.buildGraph(
@@ -316,6 +370,167 @@ describe('FlowService', () => {
         );
         expect(graph.nodes.map((node) => node.id)).toContain('r|basic');
       }
+    });
+
+    it('keeps the total visible when a mine only supplies part of the raw material', () => {
+      const { data, steps, preferences } = sharedIntermediate();
+      const outputs = { raw: rational(3n, 5n) };
+      steps.push({
+        id: 'mine',
+        recipeId: 'b',
+        recipeObjectiveId: 'ef:resource:raw',
+        outputs,
+        machines: rational.one,
+      });
+      const render = (): FlowData =>
+        service.buildGraph(
+          steps,
+          '/m',
+          mocks.settingsStore.settings(),
+          preferences,
+          data,
+        );
+      const partial = render();
+      expect(partial.links.find((l) => l.target === 'i|raw')?.text).toBe(
+        '60/m',
+      );
+      expect(partial.nodes.find((n) => n.id === 'i|raw')?.text).toBe('100/m');
+      outputs.raw = rational.one;
+      expect(render().nodes.map((n) => n.id)).not.toContain('i|raw');
+    });
+
+    it('distinguishes two orders of the same recipe while folding their inputs', () => {
+      const { data, steps, preferences } = sharedIntermediate();
+      const a = steps.find((s) => s.id === 'a')!;
+      a.recipeObjectiveId = '1';
+      a.outputs = { 'final-a': rational(1n, 2n) };
+      steps.push({ ...a, id: 'a2', recipeObjectiveId: '2' });
+      steps.find((s) => s.id === 'raw')!.parents = {
+        basic: rational(3n, 4n),
+        a: rational(1n, 8n),
+        a2: rational(1n, 8n),
+      };
+      steps.find((s) => s.id === 'mid')!.parents = {
+        a: rational(1n, 5n),
+        a2: rational(1n, 5n),
+        b: rational(3n, 5n),
+      };
+      const graph = service.buildGraph(
+        steps,
+        '/m',
+        mocks.settingsStore.settings(),
+        preferences,
+        data,
+      );
+      expect(graph.nodes.map((n) => n.id)).not.toContain('r|basic');
+      const ids = graph.nodes
+        .filter((n) => n.recipeObjectiveId)
+        .map((n) => n.id);
+      expect(new Set(ids).size).toBe(2);
+      for (const id of ids)
+        expect(graph.links.find((l) => l.target === id)?.value).toBe(27.5);
+    });
+
+    it('keeps the process visible when its only input is excluded', () => {
+      const { data, steps, preferences } = sharedIntermediate();
+      preferences.flowSettings.hideExcluded = true;
+      const graph = service.buildGraph(
+        steps,
+        '/m',
+        {
+          ...mocks.settingsStore.settings(),
+          excludedItemIds: new Set(['raw']),
+        },
+        preferences,
+        data,
+      );
+      expect(graph.nodes.map((n) => n.id)).toContain('r|basic');
+      expect(graph.links.some((l) => l.source === 'i|raw')).toBeFalse();
+    });
+
+    it('keeps feed and return rates distinct even for a single array', () => {
+      const { data, preferences } = sharedIntermediate();
+      const graph = service.buildGraph(
+        [
+          {
+            id: 'supply',
+            recipeId: 'a',
+            recipeObjectiveId: '1',
+            outputs: { raw: rational(1n, 5n) },
+          },
+          {
+            id: 'raw',
+            itemId: 'raw',
+            items: rational(100n),
+            parents: { array: rational.one },
+          },
+          {
+            id: 'array',
+            recipeId: 'basic',
+            recipeSettings: { machineId: 'basic-machine' },
+            outputs: { raw: rational(4n, 5n), mid: rational.one },
+          },
+          {
+            id: 'mid',
+            itemId: 'mid',
+            items: rational(20n),
+            output: rational(20n),
+          },
+        ],
+        '/m',
+        mocks.settingsStore.settings(),
+        preferences,
+        data,
+      );
+      expect(
+        graph.links
+          .filter((l) => l.bidi)
+          .map((l) => l.text)
+          .sort(),
+      ).toEqual(['100/m', '80/m']);
+      expect(graph.links.some((l) => l.source === l.target)).toBeFalse();
+    });
+
+    it('reports the share of a harvest used for seeds inside the line', () => {
+      const { data, preferences } = sharedIntermediate();
+      const graph = service.buildGraph(
+        [
+          {
+            id: 'grow',
+            recipeId: 'a',
+            recipeSettings: { machineId: 'basic-machine' },
+            outputs: { mid: rational.one },
+          },
+          {
+            id: 'mid',
+            itemId: 'mid',
+            items: rational(20n),
+            parents: { collect: rational(1n, 2n) },
+            output: rational(8n),
+            surplus: rational(2n),
+          },
+          {
+            id: 'collect',
+            recipeId: 'b',
+            recipeSettings: { machineId: 'basic-machine' },
+            outputs: { raw: rational.one },
+          },
+          {
+            id: 'raw',
+            itemId: 'raw',
+            items: rational(10n),
+            parents: { grow: rational.one },
+          },
+        ],
+        '/m',
+        mocks.settingsStore.settings(),
+        preferences,
+        data,
+      );
+      expect(graph.nodes.find((n) => n.id === 'i|mid')).toEqual(
+        jasmine.objectContaining({ text: '20/m', internalRate: '10/m' }),
+      );
+      expect(graph.links.map((l) => l.text).sort()).toEqual(['2/m', '8/m']);
     });
 
     it('checks hidden byproducts before excluding them from the graph', () => {

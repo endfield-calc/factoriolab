@@ -18,6 +18,7 @@ export const mockPreferencesState: PreferencesState = {
   hue: 0,
   chroma: 100,
   theme: 'dark',
+  showBackgroundArt: true,
   bypassLanding: false,
   showTechLabels: false,
   paused: false,

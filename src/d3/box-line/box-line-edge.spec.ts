@@ -1,6 +1,41 @@
 import { boxEdgeLine, getIntersect, getOffset } from './box-line-edge';
 
 describe('boxEdgeLine', () => {
+  it('follows the layout bends and labels the longest straight segment', () => {
+    const edge = {
+      section: {
+        startPoint: { x: 60, y: 5 },
+        bendPoints: [{ x: 10, y: 5 }],
+        endPoint: { x: 10, y: 25 },
+      },
+    } as any;
+    expect(boxEdgeLine(5)(edge)).toBe('M60,5L10,5L10,20');
+    expect(boxEdgeLine(0, true)(edge)).toBe('M10,5L60,5');
+  });
+
+  it('extends only the label path on short routed edges', () => {
+    const edge = {
+      text: '1234/m',
+      section: { startPoint: { x: 0, y: 0 }, endPoint: { x: 12, y: 0 } },
+    } as any;
+    expect(boxEdgeLine(0, true)(edge)).toBe('M-12,0L24,0');
+    expect(boxEdgeLine(5)(edge)).toBe('M0,0L7,0');
+  });
+
+  it('separates horizontal return flows after a group changes the layout', () => {
+    const left = { id: 'a', x: 0, y: 0, width: 38, height: 38 };
+    const right = { ...left, id: 'b', x: 90 };
+    const draw = boxEdgeLine(5);
+    for (const [sourceNode, targetNode] of [
+      [left, right],
+      [right, left],
+    ]) {
+      const path = draw({ sourceNode, targetNode, bidi: true } as any);
+      expect(path).not.toContain('NaN');
+      expect(path).toContain(sourceNode === left ? '-9.5' : '47.5');
+    }
+  });
+
   it('should handle forceLtr', () => {
     expect(
       boxEdgeLine(

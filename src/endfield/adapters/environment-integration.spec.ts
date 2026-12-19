@@ -144,7 +144,8 @@ describe('Endfield environment integration', () => {
     target(formation, 51);
     const result = objectives.matrixResult();
     expect(result.resultType).toBe('solved');
-    expect(result.simplexStatus).toBe('feasible');
+    // The count rows use the same bounds during search and validation.
+    expect(result.simplexStatus).toBeUndefined();
     expect(result.environmentRuns?.[forge]).toEqual(rational(8));
     const device = result.steps.find((step) => step.recipeId === forge)!;
     expect(device.machines).toEqual(rational(8));

@@ -14,6 +14,7 @@ interface BaseFlowOptions {
     steps: Step[],
     region: BasePlanRegion,
     protectedItems: ReadonlySet<string>,
+    scope: string,
   ) => FlowData;
   link: (
     item: string,
@@ -48,7 +49,13 @@ export function buildBaseFlow(
   }[] = [];
   const terminals = new Map<
     string,
-    { region: string; item: string; amount: Rational; label: string }
+    {
+      region: string;
+      item: string;
+      amount: Rational;
+      label: string;
+      source?: string;
+    }
   >();
   const addEdge = (
     from: string,
@@ -80,7 +87,12 @@ export function buildBaseFlow(
         ? { ...step, output: undefined, surplus: undefined }
         : step,
     );
-    const local = options.build(internal, options.region[regionId], boundary);
+    const local = options.build(
+      internal,
+      options.region[regionId],
+      boundary,
+      scope,
+    );
     for (const node of local.nodes)
       flow.nodes.push({
         ...node,
@@ -147,14 +159,17 @@ export function buildBaseFlow(
       }
     }
   }
-  for (const shipment of result.transfers)
-    addEdge(
-      warehouse(shipment.from, shipment.itemId),
-      warehouse(shipment.to, shipment.itemId),
-      shipment.from,
-      shipment.itemId,
-      shipment.rate,
-    );
+  for (const { from, to, itemId, rate } of result.transfers) {
+    const id = `transfer|${from}|${itemId}`;
+    terminals.set(id, {
+      region: to,
+      item: itemId,
+      amount: rate,
+      label: 'endfield.bases.shipments',
+      source: from,
+    });
+    addEdge(id, warehouse(to, itemId), to, itemId, rate);
+  }
   for (const [id, amount] of totals) {
     const [, region, item] = id.split('|');
     terminals.set(id, {
@@ -164,10 +179,13 @@ export function buildBaseFlow(
       label: 'endfield.bases.warehouse',
     });
   }
-  for (const [id, { region, item, amount, label }] of terminals) {
+  for (const [
+    id,
+    { region, item, amount, label, source = region },
+  ] of terminals) {
     const data = options.region[region].data;
     const icon = data.iconRecord.item[item];
-    const title = `${data.locationRecord[region].name} · ${options.label(label)}`;
+    const title = `${data.locationRecord[source]?.name ?? source} · ${options.label(label)}`;
     flow.nodes.push({
       id,
       stepId: id,

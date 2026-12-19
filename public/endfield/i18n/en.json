@@ -6,8 +6,13 @@
   },
   "flowSettings": {
     "simplify": "Simplify flow",
-    "simplifyTooltip": "Fold eligible intermediate processes while keeping manufacturing, inputs, outputs, and material flows visible.",
-    "simplifiedNode": "Includes simplified processes:"
+    "simplifyTooltip": "Group production lines and internal loops. Keep feeds and returns separate, along with final outputs, specified machines, surplus and warehouse transfers.",
+    "internalRate": "{{ rate }} used within this group",
+    "simplifiedNode": "Grouped processes",
+    "expandGroup": "Expand intermediate steps",
+    "collapseGroup": "Collapse intermediate steps",
+    "collapseAll": "Collapse all",
+    "groupHint": "Hover to trace inputs and outputs. Click + to expand or − to collapse."
   },
   "landing": {
     "welcome": "Welcome to <b>EndfieldLab</b>! Let's get to work."
@@ -15,6 +20,9 @@
   "options": {
     "game": {
       "endfield": "Arknights: Endfield"
+    },
+    "theme": {
+      "endfield": "Endfield"
     },
     "displayRate": {
       "perDay": "Units per day",
@@ -27,10 +35,15 @@
       "pollutionPerDay": "Pollution/d"
     }
   },
+  "preferences": {
+    "showBackgroundArt": "Show background art"
+  },
   "endfield": {
     "feasiblePlan": "This plan meets the constraints. Its minimum cost has not been confirmed.",
     "bases": {
       "calculating": "Calculating base production…",
+      "timeLimit": "The search timed out. Feasibility is undetermined.",
+      "unbounded": "The maximize objective has no upper bound. Add a limit on item consumption or machine count and try again.",
       "numericalFailure": "The solver could not verify the plan at this precision. Feasibility is undetermined.",
       "requiredResources": "Required regional extraction rates",
       "resetResources": "Restore regional extraction preset",
@@ -40,10 +53,14 @@
       "bases": "Base design",
       "region": "Region",
       "site": "Industrial base",
-      "deposits": "Warehouse delivery targets",
-      "description": "Each target is the amount this base produces and deposits per unit of time. Other bases in its region can withdraw it. The remainder is the region’s final output.",
-      "add": "Add delivery target",
-      "remove": "Remove",
+      "objectives": "Base objectives",
+      "description": "Item and belt outputs set this base’s net warehouse deliveries. Other bases in this region can withdraw them. Machine outputs specify dedicated machines and allow additional production as needed. Costs reflect actual recipe use.",
+      "requireMachinesOutput": "Require warehouse delivery of machine outputs",
+      "machineDelivery": "When enabled, dedicated machines must deliver each net product in addition to item targets. When disabled, the base can use those products locally.",
+      "limit": "Item limits cap total consumption at this base, including returned ingredients. Machine limits cap machines assigned automatically to the recipe.",
+      "maximize": "Maximization considers only bases in this region. Quantities use the {{ mode }} setting. Extra items and the net products of maximized machines are reserved for final regional output.",
+      "missing": "Currently unavailable",
+      "noConversion": "No matching target is available in this region. Choose another item or recipe first.",
       "pause": "Pause calculation",
       "resume": "Resume calculation",
       "supply": "Shared extraction",
@@ -54,10 +71,11 @@
       "delivered": "Delivered to warehouse",
       "recipe": "Recipe",
       "machines": "Machines",
-      "shipments": "Interregional transfers",
-      "failed": "No solution is available under the current constraints. Check delivery targets, resource limits and device settings.",
+      "enableTransfer": "Enable overstock transfers (no deduction from source inventory)",
+      "shipments": "Overstock transfers",
+      "failed": "No solution is available under the current constraints. Check base objectives, resource limits and device settings.",
       "paused": "Calculation is paused or data is loading.",
-      "empty": "Add a base delivery target or configure a fixed supply to see the flow.",
+      "empty": "Add a base objective or configure a fixed supply to see the flow.",
       "names": {
         "map01_lv001": "The Hub",
         "map01_lv002": "Valley Pass",

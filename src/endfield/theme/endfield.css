@@ -1,0 +1,177 @@
+/* Use the same palette for the app shell, CDK overlays and SVG labels. */
+[data-theme='endfield'] {
+  --color-ground-950: #16191c;
+  --color-gray-950: #121518;
+  --color-gray-900: #2b3035;
+  --color-gray-800: #333a40;
+  --color-gray-700: #69737a;
+  --color-gray-600: #42494f;
+  --color-gray-500: #8f999f;
+  --color-gray-400: #acb5bc;
+  --color-gray-300: #c4cdd3;
+  --color-gray-200: #dce1e4;
+  --color-gray-100: #eef1f2;
+  --color-gray-50: #fafbfc;
+  --color-brand-950: #302a13;
+  --color-brand-900: #494020;
+  --color-brand-800: #615322;
+  --color-brand-500: #f5ce26;
+  --color-brand-400: #ffe032;
+  --color-brand-100: #fff2a9;
+  --color-complement-500: #ff8064;
+  --color-complement-400: #ff977d;
+  --color-complement-300: #ffbca9;
+  --ef-panel: #1e2226;
+  --ef-scene: none;
+
+  color-scheme: dark;
+  font-family: 'Segoe UI', 'Microsoft YaHei UI', system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+
+  &[data-background-art] {
+    --ef-scene: url('./valley.webp');
+  }
+
+  [labheader] {
+    border-bottom: 2px solid var(--color-brand-400);
+
+    a:not([target]) {
+      gap: 0.65rem;
+      padding-inline: 0;
+      font-size: clamp(1rem, 5vw, 1.5rem);
+      font-weight: 700;
+    }
+  }
+
+  [labheader] a:not([target])::after,
+  lab-main main > div:last-child > span:first-child::before {
+    display: inline-block;
+    transform: skewX(-32deg);
+    margin-inline-end: 0.6rem;
+    border-inline: 5px solid var(--color-brand-400);
+    width: 0.9rem;
+    height: 0.8rem;
+    content: '';
+  }
+
+  lab-main h2 {
+    border-inline-start: 0.3rem solid var(--color-brand-400);
+    padding-inline-start: 0.6rem;
+    font-weight: 700;
+  }
+
+  lab-accordion-item > button {
+    gap: 0.65rem;
+    font-weight: 600;
+  }
+
+  /* Fade the scene before the first row of resource inputs. */
+  lab-base-editor {
+    background:
+      linear-gradient(transparent 7rem, var(--color-ground-950) 18rem),
+      linear-gradient(95deg, #16191cf7, #16191ccc 25%, transparent 80%),
+      var(--ef-scene) right top / max(100%, 48rem) auto no-repeat;
+
+    lab-accordion-item > button {
+      border-color: #ffffff45;
+      background: linear-gradient(90deg, #10121480, transparent);
+
+      &:hover {
+        background-color: #12151855;
+        color: var(--color-brand-400);
+      }
+    }
+
+    > [role='group'] {
+      gap: 0.15rem;
+
+      button {
+        min-width: 8rem;
+        font-weight: 600;
+      }
+    }
+
+    [role='region'] {
+      background: linear-gradient(105deg, #1e2226 35%, #1e2226bb);
+    }
+  }
+
+  aside lab-accordion-item > button[aria-controls],
+  lab-base-editor [aria-pressed='true'],
+  :is(lab-landing, lab-base-editor, lab-objectives) [color='brand'] {
+    background: var(--color-brand-400);
+    color: var(--color-gray-950);
+    font-weight: 700;
+
+    &:hover {
+      background: var(--color-brand-100);
+    }
+  }
+
+  /* The check mark is a cutout in a solid yellow icon. */
+  lab-checkbox {
+    --color-white: var(--color-gray-950);
+  }
+
+  lab-objectives,
+  .lab-table,
+  lab-main > aside {
+    border-color: var(--color-gray-600);
+    background: var(--ef-panel);
+  }
+
+  .lab-table tbody tr:hover {
+    background-color: var(--color-gray-900);
+  }
+
+  #lab-flow-svg {
+    background: radial-gradient(#ffffff18 1px, transparent 1px) 0 0 / 20px 20px;
+
+    .mix-blend-multiply {
+      mix-blend-mode: normal;
+    }
+
+    /* Flow labels can overlap both bright item icons and dark links. */
+    text {
+      stroke: #101316;
+      stroke-width: 0.14em;
+      stroke-linejoin: round;
+      paint-order: stroke;
+    }
+  }
+
+  lab-landing {
+    background:
+      linear-gradient(100deg, #101316b8, #1013164d),
+      var(--ef-scene) 68% center / cover;
+    padding: 1rem;
+    height: auto;
+    min-height: 100dvh;
+
+    > div {
+      flex: none;
+      gap: 1rem;
+      text-align: center;
+      text-shadow: 0 2px 6px #080b0d;
+      font-size: 1.25rem;
+      font-weight: 600;
+    }
+
+    > hr {
+      display: none;
+    }
+
+    > main {
+      flex: none;
+      margin-block: 1rem;
+      border-top: 0.25rem solid var(--color-brand-400);
+      background: #191d21f5;
+      padding: 1.5rem;
+      width: min(100%, 24rem);
+
+      > div:last-child {
+        margin: 0;
+      }
+    }
+  }
+}

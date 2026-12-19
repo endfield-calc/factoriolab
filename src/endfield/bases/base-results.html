@@ -10,11 +10,15 @@
         'endfield.bases.' +
           (calculation.calculating()
             ? 'calculating'
-            : result.numericalFailure
-              ? 'numericalFailure'
-              : result.resultType === 'skipped'
-                ? 'empty'
-                : result.resultType) | translate
+            : result.simplexStatus === 'unbounded'
+              ? 'unbounded'
+              : result.returnCode === 'time_limit'
+                ? 'timeLimit'
+                : result.numericalFailure
+                  ? 'numericalFailure'
+                  : result.resultType === 'skipped'
+                    ? 'empty'
+                    : result.resultType) | translate
       }}
     </p>
     @if (calculation.workerError(); as error) {
@@ -41,7 +45,7 @@
       }
     }
   } @else {
-    @for (entry of regions(); track entry.region) {
+    @if (currentRegion(); as entry) {
       <section
         class="my-3 gap-2 flex flex-col"
         [attr.aria-label]="data.locationRecord[entry.region]?.name"
@@ -74,6 +78,29 @@
                 }
               </div>
             }
+          }
+          @if (entry.transfers.length) {
+            <div>
+              <h4 class="font-semibold">
+                {{ 'endfield.bases.shipments' | translate }}
+              </h4>
+              @for (shipment of entry.transfers; track shipment.itemId) {
+                <div
+                  [class.text-brand-400]="
+                    selectedId() ===
+                    'transfer|' + shipment.from + '|' + shipment.itemId
+                  "
+                >
+                  {{
+                    data.locationRecord[shipment.from]?.name || shipment.from
+                  }}
+                  → {{ data.locationRecord[entry.region]?.name }} ·
+                  {{ 'endfield.bases.warehouse' | translate }} ·
+                  {{ data.itemRecord[shipment.itemId].name }} ·
+                  {{ rate(shipment.rate) }}{{ suffix }}
+                </div>
+              }
+            </div>
           }
           @if (entry.inventory.supplySteps.length) {
             <div>
@@ -140,6 +167,11 @@
                       >
                         <td>
                           <lab-icon [value]="step.recipe.id" type="recipe" />
+                          @if (isObjectiveRow(step.recipeObjectiveId)) {
+                            <span class="font-semibold"
+                              >#{{ step.recipeObjectiveId }}</span
+                            >
+                          }
                           {{ step.recipe.name }}
                         </td>
                         <td class="ps-3">
@@ -154,20 +186,6 @@
           </details>
         }
       </section>
-    }
-    @if (result.transfers.length) {
-      <h3 class="text-xl">{{ 'endfield.bases.shipments' | translate }}</h3>
-      @for (
-        shipment of result.transfers;
-        track shipment.from + shipment.to + shipment.itemId
-      ) {
-        <p>
-          {{ data.locationRecord[shipment.from]?.name }} →
-          {{ data.locationRecord[shipment.to]?.name }} ·
-          {{ data.itemRecord[shipment.itemId]?.name }} · {{ rate(shipment.rate)
-          }}{{ suffix }}
-        </p>
-      }
     }
   }
 }

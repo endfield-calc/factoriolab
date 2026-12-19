@@ -18,6 +18,7 @@ export interface PreferencesState {
   chroma: number;
   backgroundLightness?: number;
   theme: Theme;
+  showBackgroundArt: boolean;
   bypassLanding: boolean;
   showTechLabels: boolean;
   pinObjectives: boolean;
@@ -35,7 +36,8 @@ export const initialPreferencesState: PreferencesState = {
   powerUnit: PowerUnit.kW,
   hue: 256,
   chroma: 100,
-  theme: 'light',
+  theme: 'endfield',
+  showBackgroundArt: true,
   bypassLanding: false,
   showTechLabels: false,
   pinObjectives: false,

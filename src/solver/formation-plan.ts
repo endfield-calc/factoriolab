@@ -5,6 +5,7 @@ import { rational } from '~/rational/rational';
 import {
   CostOrder,
   EnvironmentChoice,
+  EnvironmentOutcome,
   EnvironmentResult,
   solveEnvironmentCases,
 } from './environment';
@@ -135,8 +136,12 @@ export function solveFormationPlan<T extends Checked>(
   model: Model,
   layouts: FormationLayout[],
   choices: EnvironmentChoice[],
-  solve: (limitTime?: number) => Outcome,
-  capture: (limitTime?: number) => T | undefined,
+  solve: (
+    limitTime?: number,
+    preferMachines?: boolean,
+    pending?: EnvironmentChoice[],
+  ) => EnvironmentOutcome,
+  capture: (limitTime?: number, fixedRoute?: boolean) => T | undefined,
   probe: (limitTime?: number) => Outcome,
   integers: Set<Variable>,
 ): EnvironmentResult<T> {
@@ -199,12 +204,13 @@ export function solveFormationPlan<T extends Checked>(
   const find = (
     deadline = Infinity,
     observe?: (candidate: T) => void,
+    phase?: 'forges' | 'rows',
   ): EnvironmentResult<T> => {
     return solveEnvironmentCases(
       model,
       choices,
       true,
-      () => {
+      (pending) => {
         const remaining = deadline - performance.now();
         return remaining <= 0
           ? ['time_limit', 'undefined']
@@ -212,6 +218,8 @@ export function solveFormationPlan<T extends Checked>(
               Number.isFinite(remaining)
                 ? Math.max(1, Math.ceil(remaining))
                 : undefined,
+              phase === 'forges',
+              pending,
             );
       },
       () => {
@@ -221,6 +229,7 @@ export function solveFormationPlan<T extends Checked>(
           Number.isFinite(remaining)
             ? Math.max(1, Math.ceil(remaining))
             : undefined,
+          phase === 'rows',
         );
         if (!candidate || !validRows(candidate.values)) return undefined;
         observe?.(candidate);
@@ -247,9 +256,11 @@ export function solveFormationPlan<T extends Checked>(
         compare:
           deadline === Infinity &&
           layouts.some((layout) => layout.initialChoice)
-            ? (a, b): CostOrder =>
+            ? (a, b, bound): CostOrder =>
                 compareCost(
-                  a?.values ?? new Map(cost.map(([v]) => [v, v.valueMIP])),
+                  a?.values ??
+                    bound ??
+                    new Map(cost.map(([v]) => [v, v.valueMIP])),
                   b.values,
                 )
             : undefined,
@@ -346,6 +357,7 @@ export function solveFormationPlan<T extends Checked>(
     originalCost / costScale,
   );
 
+  const forges: Terms = layouts.map((layout) => [layout.forges, 1]);
   const rates = layouts.flatMap((layout) =>
     [...layout.outputs.values()].flat(),
   );
@@ -360,7 +372,11 @@ export function solveFormationPlan<T extends Checked>(
     if (!terms.length) return true;
     if (performance.now() >= globalDeadline) return false;
     setObjective(terms);
-    const next = find(globalDeadline, observe);
+    const next = find(
+      globalDeadline,
+      observe,
+      terms === forges ? 'forges' : undefined,
+    );
     if (economicUnresolved) return false;
     if (next.returnCode !== 'ok' || next.status !== 'optimal' || !next.selected)
       return false;
@@ -430,7 +446,7 @@ export function solveFormationPlan<T extends Checked>(
       fixed.forEach((v) => {
         v.bounds = [count(v), count(v)];
       });
-      const candidate = find(layoutDeadline).selected;
+      const candidate = find(layoutDeadline, undefined, 'rows').selected;
       if (
         candidate &&
         fixed.every((v) => value(candidate.values, v) === count(v)) &&
@@ -462,13 +478,15 @@ export function solveFormationPlan<T extends Checked>(
   };
 
   try {
+    // The checked economic plan bounds the total without fixing any owner's share.
+    const count = forges.reduce((n, [v]) => n + value(initial.values, v), 0);
     if (
-      !minimize(
-        layouts.map((layout) => [layout.forges, 1]),
-        true,
-      ) ||
-      !minimize(production, units != null)
+      !originalNumericalUnresolved &&
+      layouts.some((layout) => layout.initialChoice) &&
+      Number.isSafeInteger(count)
     )
+      row(forges, undefined, count);
+    if (!minimize(forges, true) || !minimize(production, units != null))
       return finish(false);
 
     const arrays = new Set(

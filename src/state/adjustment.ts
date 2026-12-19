@@ -496,6 +496,7 @@ export class Adjustment {
       for (const [outId, output] of toRecordEntries(recipe.out)) {
         if (recipe.in[outId] != null) {
           // Recipe contains loop; reduce to net production
+          recipe.grossInput ??= { ...recipe.in };
           const input = recipe.in[outId];
 
           if (input.gt(output)) {
@@ -813,6 +814,17 @@ export class Adjustment {
       s.machineOptions,
       settings.machineRankIds,
     );
+    if (
+      s.machineId != null &&
+      !s.machineOptions.some((option) => option.value === s.machineId)
+    ) {
+      // A restored machine and its overrides may belong to another recipe or region.
+      delete s.machineId;
+      delete s.fuelId;
+      delete s.modules;
+      delete s.beacons;
+      delete s.overclock;
+    }
     s.machineId = coalesce(s.machineId, s.defaultMachineId);
 
     let machine: Machine | undefined;

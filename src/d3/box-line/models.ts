@@ -1,4 +1,4 @@
-import { ElkNode } from 'elkjs';
+import { ElkEdgeSection, ElkNode } from 'elkjs';
 
 import { Link } from '~/flow/link';
 import { Node } from '~/flow/node';
@@ -8,4 +8,5 @@ export type BoxEdge = Link & {
   id: string;
   sourceNode: BoxNode;
   targetNode: BoxNode;
+  section?: ElkEdgeSection;
 };

@@ -1,4 +1,4 @@
-import { computed, inject, Service } from '@angular/core';
+import { computed, inject, linkedSignal, Service } from '@angular/core';
 
 import { BaseCalculation } from '~/endfield/bases/base-calculation';
 import { buildBaseFlow } from '~/endfield/bases/base-flow';
@@ -27,21 +27,13 @@ import { MaterialFlow, simplifyFlow } from './simplify-flow';
 
 export const MIN_LINK_VALUE = 1e-10;
 
-// Known game encyclopedia groups other than "合成制造". Unknown or absent
-// groups are deliberately left visible until their meaning is established.
+// Assembly lines have stricter rules than basic processing.
 const SIMPLIFIABLE_WIKI_GROUPS = new Set([
   'wiki_group_building_basic',
   'wiki_group_building_electric',
   'wiki_group_building_source',
   '__virtual',
 ]);
-
-function isInputItem(id: string, flow: MaterialFlow): boolean {
-  const producers = flow.links.filter((link) => link.target === id);
-  return producers.every(
-    (producer) => !flow.links.some((link) => link.target === producer.source),
-  );
-}
 
 @Service()
 export class FlowBuilder {
@@ -53,6 +45,36 @@ export class FlowBuilder {
   private readonly plan = inject(BasePlanStore);
   private readonly bases = inject(BaseCalculation);
   private readonly normalization = inject(Normalization);
+
+  private readonly simplify = computed(
+    () => this.preferencesStore.flowSettings().simplify,
+  );
+  private readonly hideExcluded = computed(
+    () => this.preferencesStore.flowSettings().hideExcluded,
+  );
+  // Expansion is local to this production plan, independent of saved settings.
+  readonly expanded = linkedSignal({
+    source: () => [
+      this.simplify(),
+      this.hideExcluded(),
+      this.plan.mode() === 'bases'
+        ? this.bases.result()
+        : this.objectivesStore.steps(),
+    ],
+    computation: () => new Set<string>(),
+  });
+
+  toggleGroup(id: string): void {
+    this.expanded.update((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
+  collapseAll(): void {
+    this.expanded.set(new Set());
+  }
 
   readonly flowData = computed(() => {
     if (this.plan.mode() === 'bases') return this.regionalGraph();
@@ -76,7 +98,7 @@ export class FlowBuilder {
       rate: (value) =>
         value.mul(display.value).toLocaleString(prefs.columns.items.precision) +
         suffix,
-      build: (steps, region, boundary) =>
+      build: (steps, region, boundary, scope) =>
         this.buildGraph(
           this.normalization.normalizeSteps(
             steps,
@@ -88,6 +110,7 @@ export class FlowBuilder {
           prefs,
           region.data,
           boundary,
+          scope,
         ),
       link: (itemId, rate, total, region) => {
         const [step] = this.normalization.normalizeSteps(
@@ -118,7 +141,8 @@ export class FlowBuilder {
 
   private recipeNodeId(recipeId: string, recipeObjectiveId?: string): string {
     if (!recipeObjectiveId) return `r|${recipeId}`;
-    return `m|${resourceFromObjectiveId(recipeObjectiveId) ? recipeObjectiveId : recipeId}`;
+    // A base may run several independently specified rows of the same recipe.
+    return `m|${this.plan.mode() === 'bases' || resourceFromObjectiveId(recipeObjectiveId) ? recipeObjectiveId : recipeId}`;
   }
 
   buildGraph(
@@ -128,6 +152,7 @@ export class FlowBuilder {
     preferences: PreferencesState,
     data: AdjustedDataset,
     protectedItemIds: ReadonlySet<string> = new Set(),
+    scope?: string,
   ): FlowData {
     const itemPrec = preferences.columns.items.precision;
     const machinePrec = preferences.columns.machines.precision;
@@ -137,15 +162,31 @@ export class FlowBuilder {
     };
 
     const stepItemMap: Record<string, Step> = {};
+    const recipeNodes: Record<string, string> = {};
+    const orders = new Set<string>();
     const stepValue: Record<string, Rational> = {};
     const stepText: Record<string, Rational> = {};
-    const includeItem = (itemId: string): boolean =>
-      preferences.flowSettings.simplify ||
-      !preferences.flowSettings.hideExcluded ||
-      !settings.excludedItemIds.has(itemId) ||
-      protectedItemIds.has(itemId);
+    const excludedNodes = new Set<string>();
+    if (preferences.flowSettings.hideExcluded) {
+      for (const id of settings.excludedItemIds) {
+        if (protectedItemIds.has(id)) continue;
+        excludedNodes.add(`i|${id}`);
+        excludedNodes.add(`s|${id}`);
+        excludedNodes.add(`o|${id}`);
+      }
+    }
     const stepMap = steps.reduce<Record<string, Step>>((e, s) => {
       if (s.itemId) stepItemMap[s.itemId] = s;
+      if (s.recipeId) {
+        // Drafts normally use the recipe key. Distinguish extra orders of
+        // the same recipe so each row and all its links have a unique owner.
+        const id = this.recipeNodeId(s.recipeId, s.recipeObjectiveId);
+        recipeNodes[s.id] =
+          s.recipeObjectiveId && orders.has(id)
+            ? `${id}|${s.recipeObjectiveId}`
+            : id;
+        if (s.recipeObjectiveId) orders.add(id);
+      }
       e[s.id] = s;
       stepValue[s.id] = this.stepLinkValue(
         s,
@@ -159,7 +200,7 @@ export class FlowBuilder {
     }, {});
 
     for (const step of steps) {
-      if (step.itemId && step.items && includeItem(step.itemId)) {
+      if (step.itemId && step.items) {
         const item = data.itemRecord[step.itemId];
         const icon = data.iconRecord.item[item.id];
         const qualityIcon = icon.quality
@@ -180,15 +221,12 @@ export class FlowBuilder {
           for (const stepId of Object.keys(step.parents)) {
             if (stepId === '') continue; // Ignore outputs
 
-            const parent = stepMap[stepId];
-            if (parent.recipeId == null) continue;
+            const target = recipeNodes[stepId];
+            if (target == null) continue;
 
             materialFlow.links.push({
               source: id,
-              target: this.recipeNodeId(
-                parent.recipeId,
-                parent.recipeObjectiveId,
-              ),
+              target,
               itemId: step.itemId,
               fraction: step.parents[stepId],
             });
@@ -253,7 +291,7 @@ export class FlowBuilder {
         const recipeQualityIcon = recipeIcon?.quality
           ? data.iconRecord.quality[recipeIcon.quality.id]
           : undefined;
-        const id = this.recipeNodeId(step.recipeId, step.recipeObjectiveId);
+        const id = recipeNodes[step.id];
         const sourceLabel = resourceFromObjectiveId(step.recipeObjectiveId)
           ? this.translate.get('endfield.resources.source')
           : undefined;
@@ -273,7 +311,7 @@ export class FlowBuilder {
         });
 
         if (step.outputs) {
-          for (const itemId of Object.keys(step.outputs).filter(includeItem)) {
+          for (const itemId of Object.keys(step.outputs)) {
             materialFlow.links.push({
               source: id,
               target: `i|${itemId}`,
@@ -285,7 +323,7 @@ export class FlowBuilder {
       }
     }
 
-    const boundaryNodeIds = new Set(
+    const retainedItems = new Set(
       Array.from(protectedItemIds).flatMap((id) => [
         `i|${id}`,
         `o|${id}`,
@@ -293,47 +331,84 @@ export class FlowBuilder {
       ]),
     );
 
-    // Identify true input boundaries before any optional graph contraction.
-    const retainedItems = new Set(boundaryNodeIds);
     if (preferences.flowSettings.simplify) {
+      // Keep the material total if only part of it comes from production.
+      // Otherwise a single mine can appear to supply the external share too.
+      const produced = new Map<string, Rational>();
+      for (const { target, fraction } of materialFlow.links)
+        if (target.startsWith('i|'))
+          produced.set(
+            target,
+            (produced.get(target) ?? rational.zero).add(fraction),
+          );
       for (const node of materialFlow.nodes)
-        if (node.id.startsWith('i|') && isInputItem(node.id, materialFlow))
+        if (node.id.startsWith('i|') && !produced.get(node.id)?.isOne())
           retainedItems.add(node.id);
 
+      const expanded = this.expanded();
+      const machineGroup = (node: Node): string | undefined => {
+        const machineId = stepMap[node.stepId]?.recipeSettings?.machineId;
+        return machineId
+          ? data.machineRecord[machineId]?.endfieldWikiGroup
+          : undefined;
+      };
       materialFlow = simplifyFlow(materialFlow, {
-        boundaryNodeIds,
-        canSimplify: (node) => {
-          const machineId = stepMap[node.stepId]?.recipeSettings?.machineId;
-          const group = machineId
-            ? data.machineRecord[machineId]?.endfieldWikiGroup
-            : undefined;
+        boundaryNodeIds: retainedItems,
+        hiddenNodeIds: excludedNodes,
+        isExpanded: (id) => expanded.has(scope ? `${scope}|${id}` : id),
+        canGroup: (node) => {
+          const group = machineGroup(node);
+          return (
+            group === 'wiki_group_building_assemble' ||
+            (group != null && SIMPLIFIABLE_WIKI_GROUPS.has(group))
+          );
+        },
+        canSimplify: (node, consumer) => {
+          const group = machineGroup(node);
+          // Split assembly inputs proportionally only on dedicated lines.
+          if (group === 'wiki_group_building_assemble')
+            return consumer?.recipe != null;
           return group != null && SIMPLIFIABLE_WIKI_GROUPS.has(group);
         },
       });
+      // A planting loop uses some of its own harvest for seeds. The item
+      // still displays gross production, while the edges show deliveries.
+      for (const node of materialFlow.nodes) {
+        if (!node.id.startsWith('i|') || !node.simplifiedRecipeNames) continue;
+        const item = node.id.slice(2);
+        const internal = materialFlow.links.reduce(
+          (remaining, link) =>
+            link.source === node.id && link.itemId === item
+              ? remaining.sub(link.fraction)
+              : remaining,
+          rational.one,
+        );
+        const total = stepItemMap[item].items;
+        if (total && internal.gt(rational.zero))
+          node.internalRate =
+            total.mul(internal).toLocaleString(itemPrec) + suffix;
+      }
+      // An input returned by the same process represents two gross rates.
+      // Dropping its hub would turn the return into a misleading self-loop.
+      for (const { source, target } of materialFlow.links)
+        if (
+          target.startsWith('i|') &&
+          materialFlow.links.some(
+            (link) => link.source === target && link.target === source,
+          )
+        )
+          retainedItems.add(target);
     }
 
     // Apply the existing hide-excluded setting only after inspecting the full
     // graph, so an unseen input or byproduct cannot make a process look simple.
-    if (preferences.flowSettings.hideExcluded) {
-      const excludedNodes = new Set<string>();
-      for (const step of steps) {
-        if (
-          step.itemId &&
-          settings.excludedItemIds.has(step.itemId) &&
-          !protectedItemIds.has(step.itemId)
-        ) {
-          excludedNodes.add(`i|${step.itemId}`);
-          excludedNodes.add(`s|${step.itemId}`);
-          excludedNodes.add(`o|${step.itemId}`);
-        }
-      }
+    if (excludedNodes.size) {
       materialFlow.nodes = materialFlow.nodes.filter(
         (node) => !excludedNodes.has(node.id),
       );
       materialFlow.links = materialFlow.links.filter(
         (link) =>
-          !settings.excludedItemIds.has(link.itemId) ||
-          protectedItemIds.has(link.itemId),
+          !excludedNodes.has(link.source) && !excludedNodes.has(link.target),
       );
     }
 
@@ -367,7 +442,13 @@ export class FlowBuilder {
     const reTargetSources = new Map<string, string>();
     const reSourceTargets = new Map<string, string>();
     for (const node of flow.nodes) {
-      if (!node.id.startsWith('i') || retainedItems.has(node.id)) continue;
+      if (
+        !node.id.startsWith('i') ||
+        retainedItems.has(node.id) ||
+        node.expanded ||
+        node.simplifiedRecipeNames?.length
+      )
+        continue;
 
       let link = this.redundantBySource(node, flow);
       if (link) {

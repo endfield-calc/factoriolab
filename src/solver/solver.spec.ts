@@ -168,6 +168,30 @@ describe('Solver', () => {
   });
 
   describe('getState', () => {
+    it('discovers producers behind machine inputs with limits and maximization', () => {
+      const data = recipesStore.adjustedDataset();
+      const settings = settingsStore.settings();
+      const mock = mocks.objectives();
+      const input = mock[5];
+      const maximize = { ...mock[2], targetId: ItemId.CopperCable };
+      const limit = { ...mock[3], targetId: ItemId.CopperCable };
+      for (const objectives of [
+        [input, maximize, limit],
+        [limit, maximize, input],
+      ]) {
+        const state = service.getState(objectives, settings, data, 'simplex');
+        expect(state.recipes[RecipeId.CopperPlate]).toBeDefined();
+        expect(state.itemValues[ItemId.CopperPlate].in).toEqual(
+          input.recipe!.output[ItemId.CopperPlate],
+        );
+        expect(state.itemValues[ItemId.CopperCable]).toEqual({
+          out: rational.zero,
+          max: rational.one,
+          lim: limit.value,
+        });
+      }
+    });
+
     it('should build full state object', () => {
       spyOn<any>(service, 'parseItemRecursively');
       const mockObjectives = mocks.objectives();
@@ -177,7 +201,7 @@ describe('Solver', () => {
         mockObjectives[3],
         mockObjectives[7],
       ];
-      const result = service['getState'](
+      const result = service.getState(
         objectives,
         settingsStore.settings(),
         data,

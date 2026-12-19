@@ -19,4 +19,8 @@ export interface Node extends BaseData {
   sourceLabel?: string;
   /** Processes folded into this node by the optional simplified view. */
   simplifiedRecipeNames?: string[];
+  /** Part of this item's gross rate consumed within the collapsed line. */
+  internalRate?: string;
+  /** This node can collapse the upstream processes currently shown. */
+  expanded?: boolean;
 }

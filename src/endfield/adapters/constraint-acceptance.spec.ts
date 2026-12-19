@@ -19,6 +19,7 @@ import { ObjectiveUnit } from '~/state/objectives/objective-unit';
 import { ObjectivesStore } from '~/state/objectives/objectives-store';
 import { PreferencesStore } from '~/state/preferences/preferences-store';
 import { RecipesStore } from '~/state/recipes/recipes-store';
+import { DisplayRate } from '~/state/settings/display-rate';
 import { SettingsStore } from '~/state/settings/settings-store';
 import { TestModule } from '~/tests/test-module';
 
@@ -144,6 +145,221 @@ describe('Remaining Endfield physical constraint acceptance with aef and GLPK', 
     const ore = objectives.steps().find((s) => s.itemId === 'originium_ore')!;
     close(ore.items!.toNumber(), 560);
     close(ore.surplus!.toNumber(), 20);
+  });
+
+  it('reserves only explicit machine output while fixed resources feed production', () => {
+    const { rates } = createEndfieldState().resourceLimits;
+    extension.apply({
+      resourceLimits: {
+        enabled: true,
+        rates: { ...rates, iron_ore: rational(560, 60) },
+      },
+    });
+    objectives.set({
+      1: objective('1', 'iron_nugget', 540, ObjectiveUnit.Items),
+    });
+    const baseline = result();
+    expect(baseline.resultType).toBe('solved');
+    settings.apply({ requireMachinesOutput: true });
+    expect(result().resultType).toBe('solved');
+    expect(result().cost).toEqual(baseline.cost);
+    objectives.set({ 1: objective('1', 'iron_nugget-iron_ore', 18) });
+    expect(result().resultType).toBe('solved');
+    const steps = objectives.steps();
+    const ore = steps.find((step) => step.itemId === 'iron_ore')!;
+    expect(ore.output).toBeUndefined();
+    close(ore.surplus!.toNumber(), 20);
+    close(
+      steps.find((s) => s.itemId === 'iron_nugget')!.output!.toNumber(),
+      540,
+    );
+  });
+
+  it('uses the same upstream producers and resource cap in either input order', () => {
+    settings.apply({ locationIds: new Set(['tundra']) });
+    const input = {
+      ...objective('input', 'iron_ore', 60, ObjectiveUnit.Items),
+      type: ObjectiveType.Input,
+    };
+    const output = objective('output', 'iron_nugget', 120, ObjectiveUnit.Items);
+    const { rates } = createEndfieldState().resourceLimits;
+    for (const enabled of [false, true]) {
+      extension.apply({ resourceLimits: { enabled, rates } });
+      for (const entries of [
+        { input, output },
+        { output, input },
+      ]) {
+        objectives.set(entries);
+        const solved = result();
+        expect(solved.resultType).toBe(enabled ? 'failed' : 'solved');
+        if (!enabled) close(count(solved.steps, 'iron_ore'), 3);
+      }
+    }
+  });
+
+  it('preserves tiny daily consumption in the production chain, surplus and parent shares', () => {
+    settings.apply({
+      locationIds: new Set(['tundra']),
+      displayRate: DisplayRate.PerDay,
+    });
+    objectives.set({
+      1: objective('1', 'iron_nugget', 0.001, ObjectiveUnit.Items),
+    });
+    const rates = {
+      ...createEndfieldState().resourceLimits.rates,
+      iron_ore: rational.one,
+    };
+    for (const enabled of [false, true]) {
+      extension.apply({ resourceLimits: { enabled, rates } });
+      for (const glpkAlgorithm of ['simplex', 'exact'] as const) {
+        preferences.apply({ glpkAlgorithm });
+        expect(result().resultType).toBe('solved');
+        const steps = objectives.steps();
+        const ore = steps.find((s) => s.itemId === 'iron_ore')!;
+        const product = steps.find((s) => s.itemId === 'iron_nugget')!;
+        expect(product.items!.toNumber()).toBeCloseTo(0.001, 10);
+        expect(
+          ore.items!.sub(ore.surplus ?? rational.zero).toNumber(),
+        ).toBeCloseTo(0.001, 10);
+        expect(ore.parents![product.id].toNumber()).toBeCloseTo(
+          enabled ? 1 / 86400000 : 1,
+          15,
+        );
+      }
+    }
+  });
+
+  it('rejects missing resources at the LP tolerance and for tiny upstream inputs', () => {
+    settings.apply({
+      locationIds: new Set(['tundra']),
+      displayRate: DisplayRate.PerDay,
+    });
+    extension.apply({
+      resourceLimits: {
+        ...createEndfieldState().resourceLimits,
+        enabled: true,
+      },
+    });
+    for (const glpkAlgorithm of ['simplex', 'exact'] as const) {
+      preferences.apply({ glpkAlgorithm });
+      for (const goal of [
+        ...[0.008639, 0.00864, 0.008641].map((rate) =>
+          objective('1', 'iron_nugget', rate, ObjectiveUnit.Items),
+        ),
+        objective('1', 'iron_nugget-iron_ore', 1e-7),
+        objective('1', 'tundra_coupon', 0.1, ObjectiveUnit.Items),
+      ]) {
+        objectives.set({ 1: goal });
+        expect(result().simplexStatus).toBe('no_feasible');
+      }
+    }
+  });
+
+  it('retains both sides of a tiny high-yield exchange with external input', () => {
+    const id = 'tundra_coupon-proc_battery_3';
+    settings.apply({
+      locationIds: new Set(['tundra']),
+      displayRate: DisplayRate.PerDay,
+      excludedRecipeIds: new Set(
+        data.recipes.filter((r) => r.id !== id).map((r) => r.id),
+      ),
+      excludedItemIds: new Set(['proc_battery_3']),
+    });
+    objectives.set({
+      1: objective('1', 'tundra_coupon', 0.01, ObjectiveUnit.Items),
+    });
+    for (const glpkAlgorithm of ['simplex', 'exact'] as const) {
+      preferences.apply({ glpkAlgorithm });
+      expect(result().resultType).toBe('solved');
+      const steps = objectives.steps();
+      const exchange = steps.find((s) => s.recipeId === id)!;
+      const input = steps.find((s) => s.itemId === 'proc_battery_3')!;
+      expect(exchange.items!.toNumber()).toBeCloseTo(0.01, 10);
+      expect(input.items!.toNumber()).toBeCloseTo(0.01 / 70, 10);
+      expect(input.parents![exchange.id].toNumber()).toBeCloseTo(1, 10);
+    }
+  });
+
+  it('keeps tiny production chains that need integer environment devices', () => {
+    settings.apply({
+      locationIds: new Set(['jinlong']),
+      displayRate: DisplayRate.PerDay,
+    });
+    for (const glpkAlgorithm of ['simplex', 'exact'] as const) {
+      preferences.apply({ glpkAlgorithm });
+      for (const id of [
+        'gas_copper_enr2',
+        'copper_bright',
+        'copper_bright_cmpt',
+        'gas_copper_bright_clear',
+        'copper_bright_cube',
+      ]) {
+        objectives.set({ 1: objective('1', id, 0.001, ObjectiveUnit.Items) });
+        const plan = result();
+        expect(plan.resultType).withContext(id).toBe('solved');
+        expect(
+          Object.values(plan.environmentRuns ?? {}).some((value) =>
+            value.gt(rational.zero),
+          ),
+        )
+          .withContext(id)
+          .toBeTrue();
+        const output = objectives.steps().find((s) => s.itemId === id);
+        expect(output?.items?.toNumber())
+          .withContext(id)
+          .toBeCloseTo(0.001, 10);
+      }
+    }
+  });
+
+  it('keeps item and machine demand just above the four-machine gas boundary', () => {
+    const recipe = 'gas_copper_enr-gas_inert';
+    const allowed = new Set([recipe, 'gas_inert']);
+    settings.apply({
+      locationIds: new Set(['jinlong']),
+      displayRate: DisplayRate.PerSecond,
+      excludedRecipeIds: new Set(
+        data.recipes.filter((r) => !allowed.has(r.id)).map((r) => r.id),
+      ),
+      excludedItemIds: new Set(['gas_copper', 'filter_core']),
+    });
+    const { rates } = createEndfieldState().resourceLimits;
+    extension.apply({
+      resourceLimits: {
+        enabled: true,
+        rates: { ...rates, gas_inert: rational(12, 60) },
+      },
+    });
+    const value = rational(4).add(rational(1n, 10000000000n));
+    for (const glpkAlgorithm of ['simplex', 'exact'] as const) {
+      preferences.apply({ glpkAlgorithm });
+      for (const goal of [
+        objective('1', 'gas_copper_enr', 4, ObjectiveUnit.Items),
+        objective('1', recipe, 4),
+      ]) {
+        objectives.set({ 1: { ...goal, value } });
+        const plan = result();
+        expect(plan.resultType).toBe('solved');
+        expect(count(plan.steps, recipe)).toBeCloseTo(value.toNumber(), 12);
+        expect(
+          plan.environmentRuns?.['environment_run_vaporizer_1_gas_inert'],
+        ).toEqual(rational(2));
+      }
+      // An unrelated tiny order must not round the gas load down to four.
+      objectives.set({
+        1: {
+          ...objective('1', 'gas_copper_enr', 4, ObjectiveUnit.Items),
+          value,
+        },
+        2: {
+          ...objective('2', 'gas_copper', 1, ObjectiveUnit.Items),
+          value: rational(1n, 86400000n),
+        },
+      });
+      expect(
+        result().environmentRuns?.['environment_run_vaporizer_1_gas_inert'],
+      ).toEqual(rational(2));
+    }
   });
 
   it('A08 solves copper and gases only, with physical water and fluid transport', () => {
@@ -493,27 +709,30 @@ describe('Remaining Endfield physical constraint acceptance with aef and GLPK', 
       expect(row.recipeSettings!.machineId).toBe(producer);
       expect(objectives.totals().machines[producer]).toBeUndefined();
 
-      objectives.set({
-        1: objective('1', 'copper_ming', 6, ObjectiveUnit.Items),
-        2: {
-          ...objective('2', 'copper_nugget', 6, ObjectiveUnit.Items),
-          type: ObjectiveType.Limit,
-        },
-      });
       // The native limit counts all 30 processed items, including 24 returns.
-      expect(result().resultType).toBe('failed');
-      objectives.set({
-        1: objective('1', 'copper_ming', 6, ObjectiveUnit.Items),
-        2: {
-          ...objective('2', 'copper_nugget', 30, ObjectiveUnit.Items),
-          type: ObjectiveType.Limit,
-        },
+      const target = objective('1', 'copper_ming', 6, ObjectiveUnit.Items);
+      const limit = (value: number): ObjectiveState => ({
+        ...objective('2', 'copper_nugget', value, ObjectiveUnit.Items),
+        type: ObjectiveType.Limit,
       });
-      expect(result().resultType).toBe('solved');
-      close(count(result().steps, id), 5);
+      for (const netProductionOnly of [false, true]) {
+        settings.apply({ netProductionOnly });
+        objectives.set({ 1: target, 2: limit(6) });
+        expect(result().resultType).toBe('failed');
+        objectives.set({ 1: target, 2: limit(30) });
+        expect(result().resultType).toBe('solved');
+        close(count(result().steps, id), 5);
+        const copper = objectives
+          .steps()
+          .find((s) => s.itemId === 'copper_nugget')!;
+        close(copper.items!.toNumber(), netProductionOnly ? 6 : 30);
+      }
+      objectives.set({ 1: objective('1', id, 5), 2: limit(6) });
+      expect(result().resultType).toBe('failed');
 
       // An external supply needs only the six items actually converted.
       settings.apply({
+        netProductionOnly: false,
         excludedRecipeIds: new Set(
           data.recipes
             .filter((recipe) => {

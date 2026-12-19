@@ -9,8 +9,47 @@ export function boxEdgeLine(
   offset: number,
   forceLtr = false,
 ): (e: BoxEdge) => string | null {
-  const generator = line();
   return (e: BoxEdge): string | null => {
+    const generator = line();
+    if (e.section) {
+      const { startPoint, bendPoints = [], endPoint } = e.section;
+      const points = [startPoint, ...bendPoints, endPoint].map(
+        ({ x, y }): [number, number] => [x, y],
+      );
+      // Keep the rate on one straight segment, clear of bends and arrowheads.
+      if (forceLtr) {
+        let longest = 0;
+        let end = 1;
+        for (let i = 1; i < points.length; i++) {
+          const [x, y] = points[i];
+          const length = Math.hypot(x - points[i - 1][0], y - points[i - 1][1]);
+          if (length > longest) {
+            longest = length;
+            end = i;
+          }
+        }
+        const a = points[end - 1];
+        const b = points[end];
+        // Extend only the invisible text path around its midpoint. A short
+        // return loop can otherwise clip digits at either end of the rate.
+        const width = (e.text?.length ?? 0) * 6;
+        if (longest > 0 && longest < width) {
+          const extra = (width - longest) / (2 * longest);
+          for (const axis of [0, 1]) {
+            const delta = (b[axis] - a[axis]) * extra;
+            a[axis] -= delta;
+            b[axis] += delta;
+          }
+        }
+        return generator(
+          a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]) ? [b, a] : [a, b],
+        );
+      }
+      const last = points.length - 1;
+      points[last] = getOffset(points[last], points[last - 1], offset);
+      return generator(points);
+    }
+
     if (e.sourceNode === e.targetNode)
       return generator.curve(curveBasis)(getLoop(e, offset, forceLtr));
 
@@ -22,7 +61,6 @@ export function boxEdgeLine(
     const points = arc ? [start, arc, end] : [start, end];
     if (forceLtr && end[0] < start[0]) points.reverse();
 
-    // const fn = generator;
     const fn = e.bidi ? generator.curve(curveNatural) : generator;
     return fn(points);
   };
@@ -39,14 +77,9 @@ function getArcPoint(
   const y1 = (y0 + y2) / 2;
   const dx = x2 - x0;
   const dy = y2 - y0;
-  const m = Math.abs(dx / dy);
-  let d = num(node.width) * 0.75;
-  if (x2 > x0) d *= -1;
-  const dxa = d / Math.sqrt(1 + m * m);
-  const dya = m * dxa;
-  const xa = x1 + dxa;
-  const ya = y1 + dya;
-  return [xa, ya];
+  // Opposite flows bend to opposite sides, including on horizontal rows.
+  const scale = (num(node.width) * 0.75) / (Math.hypot(dx, dy) || 1);
+  return [x1 + dy * scale, y1 - dx * scale];
 }
 
 function getLoop(

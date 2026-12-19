@@ -25,6 +25,7 @@ export class PreferencesStore extends Store<PreferencesState> {
   readonly showTechLabels = this.select('showTechLabels');
   readonly states = this.select('states');
   readonly theme = this.select('theme');
+  readonly showBackgroundArt = this.select('showBackgroundArt');
   readonly hue = this.select('hue');
   readonly chroma = this.select('chroma');
   readonly backgroundLightness = this.select('backgroundLightness');
@@ -49,15 +50,22 @@ export class PreferencesStore extends Store<PreferencesState> {
 
     effect(() => {
       const theme = this.theme();
-      if (
+      const root = this.document.documentElement;
+      if (theme === 'endfield') {
+        root.setAttribute('data-theme', theme);
+      } else if (
         theme === 'light' ||
         (theme === 'system' &&
           window.matchMedia('(prefers-color-scheme: light)').matches)
       ) {
-        this.document.documentElement.setAttribute('data-theme', 'light');
+        root.setAttribute('data-theme', 'light');
       } else {
-        this.document.documentElement.removeAttribute('data-theme');
+        root.removeAttribute('data-theme');
       }
+      root.toggleAttribute(
+        'data-background-art',
+        theme === 'endfield' && this.showBackgroundArt(),
+      );
     });
 
     effect(() => {

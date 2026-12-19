@@ -304,6 +304,7 @@ export function validateModelSolution(
   integerVariables: ReadonlySet<Variable>,
   integerRows: readonly ExactIntegerRow[],
   mip: boolean,
+  fixedRoute = false,
 ): { readonly cost: number; readonly values: ReadonlyMap<Variable, number> } {
   const valueOf = (variable: Variable): number =>
     mip ? variable.valueMIP : variable.value;
@@ -346,6 +347,12 @@ export function validateModelSolution(
         !closeEnough(value, variable.ub, Math.abs(value))
       )
         throw new Error(`Solution violates upper bound: ${variable.name}`);
+      // Row rearrangement freezes the checked route. Use those exact values
+      // for all subsequent row and cost checks, even if the LP basis drifted.
+      if (fixedRoute && variable.lb != null && variable.lb === variable.ub) {
+        if (!Number.isFinite(raw)) throw new Error('Non-finite fixed route');
+        value = variable.lb;
+      }
       // Return a physical zero for tolerated roundoff at a nonnegative bound.
       // The row and objective checks below use this same value.
       if (variable.lb === 0 && value < 0) value = 0;

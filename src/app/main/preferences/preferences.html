@@ -174,27 +174,35 @@
     ></lab-select>
   </lab-form-field>
 
-  <lab-form-field label="preferences.hue">
-    <lab-hue
-      [ngModel]="preferences().hue"
-      (ngModelChange)="apply({ hue: $event })"
-    ></lab-hue>
-  </lab-form-field>
+  @if (preferences().theme === 'endfield') {
+    <lab-checkbox
+      label="preferences.showBackgroundArt"
+      [ngModel]="preferences().showBackgroundArt"
+      (ngModelChange)="apply({ showBackgroundArt: $event })"
+    ></lab-checkbox>
+  } @else {
+    <lab-form-field label="preferences.hue">
+      <lab-hue
+        [ngModel]="preferences().hue"
+        (ngModelChange)="apply({ hue: $event })"
+      ></lab-hue>
+    </lab-form-field>
 
-  <lab-form-field label="preferences.chroma">
-    <lab-hue
-      [max]="200"
-      [ngModel]="preferences().chroma"
-      (ngModelChange)="apply({ chroma: $event })"
-    ></lab-hue>
-  </lab-form-field>
+    <lab-form-field label="preferences.chroma">
+      <lab-hue
+        [max]="200"
+        [ngModel]="preferences().chroma"
+        (ngModelChange)="apply({ chroma: $event })"
+      ></lab-hue>
+    </lab-form-field>
 
-  <lab-form-field label="preferences.backgroundLightness">
-    <lab-background-lightness
-      [ngModel]="preferences().backgroundLightness"
-      (ngModelChange)="apply({ backgroundLightness: $event })"
-    ></lab-background-lightness>
-  </lab-form-field>
+    <lab-form-field label="preferences.backgroundLightness">
+      <lab-background-lightness
+        [ngModel]="preferences().backgroundLightness"
+        (ngModelChange)="apply({ backgroundLightness: $event })"
+      ></lab-background-lightness>
+    </lab-form-field>
+  }
 
   <lab-checkbox
     label="preferences.pinObjectives"

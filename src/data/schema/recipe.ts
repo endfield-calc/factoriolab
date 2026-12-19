@@ -114,6 +114,8 @@ export function cloneRecipe(recipe: Recipe): Recipe {
 }
 
 export interface AdjustedRecipe extends Recipe {
+  /** Physical inputs before net display cancels returned materials. */
+  grossInput?: Recipe['in'];
   effects: Record<ModuleEffect, Rational>;
   produces: Set<string>;
   output: Record<string, Rational>;

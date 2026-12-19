@@ -19,10 +19,9 @@
     <label class="gap-1 text-sm flex flex-col"
       >{{ 'endfield.bases.region' | translate }}
       <select
-        #regionSelect
         class="input"
-        [value]="plan.region()"
-        (change)="selectRegion(regionSelect.value)"
+        [ngModel]="plan.region()"
+        (ngModelChange)="selectRegion($event)"
       >
         @for (region of regionIds; track region) {
           <option [value]="region">{{ locationName(region) }}</option>
@@ -50,32 +49,183 @@
 <ng-content />
 @if (plan.mode() === 'bases') {
   @for (base of [plan.selected()]; track base) {
-    <h2 class="text-xl font-light">
-      {{ 'endfield.bases.deposits' | translate }} ·
-      {{ 'endfield.bases.names.' + base | translate }}
-    </h2>
-    <p class="text-sm">{{ 'endfield.bases.description' | translate }}</p>
-    @for (target of targets(); track target.id) {
-      @let name = itemName(target.id);
-      <div class="gap-2 flex flex-wrap items-center">
-        <label [for]="'base-target-' + target.id">{{ name }}</label>
-        <lab-input-number
-          [controlId]="'base-target-' + target.id"
-          [buttons]="true"
-          [ngModel]="target.value"
-          (ngModelChange)="rate(base, target.id, $event)"
-        />
-        <span>{{ settings.displayRateInfo().suffix | translate }}</span>
-        <button
-          type="button"
-          labButton
-          [faIcon]="removeIcon"
-          [attr.aria-label]="('endfield.bases.remove' | translate) + ' ' + name"
-          (click)="plan.edit(base, 'targets', target.id)"
-        ></button>
+    <div class="gap-x-4 flex flex-wrap items-center">
+      <h2 class="text-xl font-light">
+        {{ 'endfield.bases.objectives' | translate }} ·
+        {{ 'endfield.bases.names.' + base | translate }}
+      </h2>
+      <lab-checkbox
+        label="endfield.bases.requireMachinesOutput"
+        labTooltip="endfield.bases.machineDelivery"
+        [ngModel]="plan.current().requireMachinesOutput"
+        (ngModelChange)="plan.setRequireMachinesOutput(base, $event)"
+      />
+    </div>
+    <div class="gap-1 text-sm flex flex-col text-gray-300">
+      <p>{{ 'endfield.bases.description' | translate }}</p>
+      @if (plan.current().requireMachinesOutput) {
+        <p>{{ 'endfield.bases.machineDelivery' | translate }}</p>
+      }
+      @if (hasType(ObjectiveType.Limit)) {
+        <p>{{ 'endfield.bases.limit' | translate }}</p>
+      }
+      @if (hasType(ObjectiveType.Maximize)) {
+        <p>
+          {{
+            'endfield.bases.maximize'
+              | translate: { mode: maximizeMode() | translate }
+          }}
+        </p>
+      }
+    </div>
+    <div class="gap-2 flex flex-wrap items-end">
+      <div class="gap-1 max-w-3xl flex w-full grow flex-col">
+        @let columns =
+          'grid grid-cols-[repeat(3,minmax(0,1fr))_2.25rem] md:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))_2.25rem]';
+        <div [class]="columns" class="text-sm text-gray-300">
+          <span class="px-1 md:block hidden">{{
+            'objectives.target' | translate
+          }}</span>
+          <span class="px-1" id="base-quantity">{{
+            'objectives.quantity' | translate
+          }}</span>
+          <span class="px-1" id="base-units">{{
+            'objectives.units' | translate
+          }}</span>
+          <span class="px-1" id="base-type">{{
+            'objectives.type' | translate
+          }}</span>
+        </div>
+        @if (rows().length) {
+          <div
+            class="gap-1 flex flex-col"
+            cdkDropList
+            (cdkDropListDropped)="drop($event)"
+          >
+            @for (row of rows(); track $index; let index = $index) {
+              @let machine = row.unit === ObjectiveUnit.Machines;
+              @let value = displayValues()[index];
+              @let valid = available(row);
+              @let name =
+                (machine ? '#' + (index + 1) + ' · ' : '') + targetName(row);
+              <div cdkDrag cdkDragLockAxis="y" cdkDragBoundary=".cdk-drop-list">
+                <div [class]="columns">
+                  <button
+                    type="button"
+                    class="md:col-span-1 col-span-full"
+                    labButton
+                    cdkDragHandle
+                    [faIcon]="rows().length > 1 ? gripIcon : undefined"
+                    [iconType]="machine ? 'recipe' : 'item'"
+                    [icon]="valid ? row.targetId : undefined"
+                    [text]="
+                      valid
+                        ? name
+                        : ('endfield.bases.missing' | translate) + ' · ' + name
+                    "
+                    [color]="valid ? 'gray' : 'complement'"
+                    [attr.title]="name"
+                    textAlign="left"
+                    rounded="start"
+                    (click)="pick(index)"
+                  ></button>
+                  <lab-input-number
+                    class="md:-ms-px min-w-0"
+                    labelledBy="base-quantity"
+                    rounded="none"
+                    [buttons]="true"
+                    [ngModel]="value"
+                    (ngModelChange)="changeValue(index, $event)"
+                  />
+                  <lab-select
+                    #units
+                    class="-ms-px"
+                    labelledBy="base-units"
+                    rounded="none"
+                    [options]="unitOptions()"
+                    [value]="row.unit"
+                    (valueChange)="changeUnit(index, $event, units)"
+                  />
+                  <lab-select
+                    class="-ms-px"
+                    labelledBy="base-type"
+                    rounded="none"
+                    [options]="typeOptions"
+                    [ngModel]="row.type"
+                    (ngModelChange)="changeValue(index, value, $event)"
+                  />
+                  <button
+                    type="button"
+                    class="-ms-px"
+                    labButton
+                    [faIcon]="removeIcon"
+                    rounded="end"
+                    [attr.aria-label]="
+                      ('objectives.removeTooltip' | translate) + ' ' + name
+                    "
+                    (click)="remove(index)"
+                  ></button>
+                </div>
+                @if (incompatible() === row) {
+                  <p class="text-sm text-complement-400" role="status">
+                    {{ 'endfield.bases.noConversion' | translate }}
+                  </p>
+                }
+              </div>
+            }
+          </div>
+        }
+        <div [class]="columns">
+          <button
+            type="button"
+            class="md:col-span-1 col-span-full"
+            labButton
+            [faIcon]="addIcon"
+            [text]="
+              form.isRecipe() ? 'picker.selectRecipe' : 'picker.selectItem'
+            "
+            color="brand"
+            rounded="start"
+            [disabled]="!region()"
+            (click)="pick()"
+          ></button>
+          <lab-input-number
+            class="md:-ms-px min-w-0"
+            labelledBy="base-quantity"
+            rounded="none"
+            [buttons]="true"
+            [(ngModel)]="form.value"
+          />
+          <lab-select
+            class="-ms-px"
+            labelledBy="base-units"
+            rounded="none"
+            [options]="unitOptions()"
+            [(ngModel)]="form.unit"
+          />
+          <lab-select
+            class="-ms-px"
+            labelledBy="base-type"
+            rounded="none"
+            [options]="typeOptions"
+            [(ngModel)]="form.type"
+          />
+          @let paused = preferences.paused();
+          @let pauseLabel =
+            paused ? 'endfield.bases.resume' : 'endfield.bases.pause';
+          <button
+            type="button"
+            class="-ms-px"
+            labButton
+            [faIcon]="paused ? playIcon : pauseIcon"
+            [labTooltip]="pauseLabel"
+            [color]="paused ? 'brand' : 'gray'"
+            rounded="end"
+            [attr.aria-label]="pauseLabel | translate"
+            (click)="preferences.apply({ paused: !paused })"
+          ></button>
+        </div>
       </div>
-    }
-    <div class="gap-2 flex">
       <lab-form-field label="objectives.displayRate">
         <lab-select
           [options]="displayRates"
@@ -83,28 +233,11 @@
           (ngModelChange)="objectives.adjustDisplayRate($event)"
         />
       </lab-form-field>
-      <button
-        type="button"
-        labButton
-        [faIcon]="addIcon"
-        text="endfield.bases.add"
-        (click)="add()"
-      ></button>
-      <button
-        type="button"
-        labButton
-        [text]="
-          preferences.paused()
-            ? 'endfield.bases.resume'
-            : 'endfield.bases.pause'
-        "
-        (click)="preferences.apply({ paused: !preferences.paused() })"
-      ></button>
     </div>
     <lab-endfield-environment-objectives
       [runs]="runs()"
       [overrides]="plan.current().environmentOverrides"
-      [recipes]="recipes()"
+      [recipes]="region()?.data?.recipeRecord ?? {}"
       (overrideChange)="
         plan.edit(base, 'environmentOverrides', $event.id, $event.value)
       "

@@ -2,6 +2,9 @@ import { CdkDragDrop } from '@angular/cdk/drag-drop';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 
+import rawData from '/public/data/aef/data.json';
+import { ModData } from '~/data/schema/mod-data';
+import { rational } from '~/rational/rational';
 import {
   mockObjective1,
   mockObjective5,
@@ -57,6 +60,39 @@ describe('Objectives', () => {
   });
 
   describe('changeTarget', () => {
+    it('keeps a compatible miner but clears it when switching to a furnace', () => {
+      const settings = component['settingsStore'];
+      settings.apply({ modId: 'aef', locationIds: new Set(['jinlong']) });
+      settings['modDataResource'].set(rawData as unknown as ModData);
+      const store = component['objectivesStore'];
+      const mining = {
+        ...mockObjective5,
+        targetId: 'originium_ore',
+        machineId: 'miner_3',
+        overclock: rational(125),
+      };
+      const furnace = 'xiranite_powder-carbon_enr';
+      spyOn(component['picker'], 'pickRecipe').and.returnValues(
+        of('quartz_sand'),
+        of(furnace),
+      );
+      store.set({ [mining.id]: mining });
+      component.changeTarget(store.objectives()[0]);
+      expect(store.state()[mining.id].machineId).toBe('miner_3');
+      expect(store.objectives()[0].overclock).toEqual(rational(125));
+
+      component.changeTarget(store.objectives()[0]);
+      expect(store.state()[mining.id].machineId).toBeUndefined();
+      expect(store.state()[mining.id].overclock).toBeUndefined();
+      expect(store.objectives()[0].machineId).toBe('xiranite_oven_1');
+
+      // Previously saved objectives may still contain the old machine.
+      store.set({ [mining.id]: { ...mining, targetId: furnace } });
+      expect(store.objectives()[0].machineId).toBe('xiranite_oven_1');
+      expect(store.objectives()[0].overclock).not.toEqual(rational(125));
+      expect(store.state()[mining.id].machineId).toBe('miner_3');
+    });
+
     it('should pick a recipe', () => {
       spyOn(component['picker'], 'pickRecipe').and.returnValue(of('id'));
       spyOn(component['objectivesStore'], 'updateRecord');

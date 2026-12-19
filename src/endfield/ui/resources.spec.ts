@@ -6,7 +6,7 @@ import { PreferencesStore } from '~/state/preferences/preferences-store';
 import { SettingsStore } from '~/state/settings/settings-store';
 import { TestModule } from '~/tests/test-module';
 
-import { regionResourceRates } from '../bases/base-plan';
+import { BasePlanStore, regionResourceRates } from '../bases/base-plan';
 import { EndfieldData, EndfieldName } from '../domain/game-data';
 import { createEndfieldState, ovenId } from '../domain/model';
 import { EndfieldTransferData } from '../domain/transfer';
@@ -557,6 +557,50 @@ describe('EndfieldResources', () => {
     fixture.detectChanges();
     expect(store.state().transferEnabled).toBeFalse();
     expect(checkbox(2).disabled).toBeTrue();
+  });
+
+  it('filters base transfers by the active region without changing global transfer settings', async () => {
+    const plan = TestBed.inject(BasePlanStore);
+    const component = fixture.componentInstance;
+    store.apply({ transferEnabled: true, transferSource: 'tundra' });
+    plan.apply({ mode: 'bases', selected: 'map02_lv002' });
+    fixture.detectChanges();
+    expect(component['transferSources']()).toEqual([
+      { value: 'tundra', label: 'Valley' },
+    ]);
+    expect(fixture.nativeElement.textContent).toContain(
+      'endfield.bases.enableTransfer',
+    );
+    expect(fixture.nativeElement.textContent).not.toContain(
+      'endfield.resources.transferSelf',
+    );
+
+    plan.selectBase('map01_lv001');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(component['transferSources']()).toEqual([
+      { value: 'jinlong', label: 'Wuling' },
+    ]);
+    expect(fixture.nativeElement.textContent).toContain(
+      'endfield.resources.transferSelf',
+    );
+    expect(store.state().transferSource).toBe('tundra');
+    expect(store.state().transferEnabled).toBeTrue();
+    expect(checkbox(1).disabled).toBeFalse();
+    checkbox(1).click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(store.state().transferEnabled).toBeFalse();
+    expect(checkbox(1).disabled).toBeTrue();
+    component['setTransferSource']('jinlong');
+    component['setTransferSource']('tundra');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(store.state().transferSource).toBe('jinlong');
+    expect(checkbox(1).disabled).toBeFalse();
   });
 
   it('lets the user select a source and includes all sources in multi-region mode', () => {

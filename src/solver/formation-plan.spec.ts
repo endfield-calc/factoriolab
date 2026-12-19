@@ -77,6 +77,12 @@ describe('formation layout objectives', () => {
             : [3, 2, 5, 5, 5];
       const model = new Model({ sense: 'min' });
       const noise = model.addVar({ lb: 1, ub: 2, obj: retry ? 1 : 0 });
+      if (retry) {
+        // Even a fixed basic column can drift when the product rows are shuffled.
+        spyOnProperty(noise, 'valueMIP', 'get').and.callFake(() =>
+          noise.lb === noise.ub ? 1 + 1e-15 : 1,
+        );
+      }
       const rows: ModelRow[] = [];
       const integers = new Set<Variable>();
       const layouts: FormationLayout[] = [];
@@ -191,13 +197,14 @@ describe('formation layout objectives', () => {
             );
           }
         },
-        () => {
+        (_, fixedRoute) => {
           const checked = validateModelSolution(
             model,
             [...rows, ...layouts.flatMap((l) => l.dynamicRows)],
             integers,
             [],
             true,
+            fixedRoute,
           );
           first ??= sources.map(
             ({ variable }) => checked.values.get(variable)!,

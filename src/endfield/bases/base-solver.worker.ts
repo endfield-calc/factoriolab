@@ -33,21 +33,16 @@ self.onmessage = async ({
       );
       return;
     }
-    const regions = Object.fromEntries(
-      Object.entries(data.regions).map(([id, region]) => [
-        id,
-        {
-          ...region,
-          environment: createEndfieldEnvironment(
-            region.data,
-            data.metadata,
-            {},
-            region.settings.availableRecipeIds,
-          ),
-        },
-      ]),
+    const { region } = data;
+    const environment = createEndfieldEnvironment(
+      region.data,
+      data.metadata,
+      {},
+      region.settings.availableRecipeIds,
     );
-    self.postMessage(solveBasePlan({ ...data, regions, solver }));
+    self.postMessage(
+      solveBasePlan({ ...data, region: { ...region, environment }, solver }),
+    );
   } catch (error) {
     self.postMessage({
       error: error instanceof Error ? error.message : String(error),

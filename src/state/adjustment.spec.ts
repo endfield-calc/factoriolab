@@ -1166,6 +1166,32 @@ describe('Adjustment', () => {
   });
 
   describe('computeRecipeSettings', () => {
+    it('uses the regional default or no machine when a saved producer is unavailable', () => {
+      const data = mocks.getDataset();
+      const recipe = data.recipeRecord[RecipeId.Coal];
+      data.machineRecord[ItemId.BurnerMiningDrill].locations = ['elsewhere'];
+      const saved = { machineId: ItemId.BurnerMiningDrill };
+      const settings: RecipeSettings = { ...saved };
+      service.computeRecipeSettings(
+        settings,
+        recipe,
+        machinesStore.settings(),
+        settingsStore.settings(),
+        data,
+      );
+      expect(settings.machineId).toBe(ItemId.ElectricMiningDrill);
+
+      const manual: RecipeSettings = { ...saved };
+      service.computeRecipeSettings(
+        manual,
+        { ...recipe, producers: undefined },
+        machinesStore.settings(),
+        settingsStore.settings(),
+        data,
+      );
+      expect(manual.machineId).toBeUndefined();
+    });
+
     it('should remove the total field if no beacons are present', () => {
       const settings: RecipeSettings = {
         beacons: [{ total: rational.one, count: rational.zero }],

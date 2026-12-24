@@ -21,6 +21,35 @@
     [ngModel]="flowSettings().simplify"
     (ngModelChange)="setSimplify($event)"
   ></lab-checkbox>
+  @if (showRouting()) {
+    <div
+      class="text-sm flex"
+      role="group"
+      [attr.aria-label]="'flowSettings.routing' | translate"
+    >
+      <button
+        type="button"
+        labButton
+        rounded="start"
+        text="flowSettings.localInputs"
+        [attr.title]="'flowSettings.localInputsTooltip' | translate"
+        [color]="localInputs() ? 'brand' : 'gray'"
+        [attr.aria-pressed]="localInputs()"
+        (click)="localInputs.set(true)"
+      ></button>
+      <button
+        type="button"
+        labButton
+        class="-ms-px"
+        rounded="end"
+        text="flowSettings.sharedTrunk"
+        [attr.title]="'flowSettings.sharedTrunkTooltip' | translate"
+        [color]="localInputs() ? 'gray' : 'brand'"
+        [attr.aria-pressed]="!localInputs()"
+        (click)="localInputs.set(false)"
+      ></button>
+    </div>
+  }
   @if (flowSettings().simplify && hasGroups()) {
     <span class="text-sm text-gray-300">{{
       'flowSettings.groupHint' | translate
@@ -50,6 +79,7 @@
 }
 <div
   id="lab-flow-svg"
+  [class.local-inputs]="localInputs()"
   class="rounded-xs flex border border-gray-700"
   #svg
 ></div>

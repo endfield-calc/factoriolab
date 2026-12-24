@@ -8,19 +8,26 @@ import {
   inject,
   signal,
   viewChild,
+  ViewEncapsulation,
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { faFileArrowDown, faGear } from '@fortawesome/free-solid-svg-icons';
 import { drag, select, Selection, zoom, zoomIdentity, ZoomTransform } from 'd3';
-import ELK, { ElkExtendedEdge, ElkNode } from 'elkjs';
+import ELK from 'elkjs';
 import { combineLatest, debounce, switchMap, tap, timer } from 'rxjs';
 
 import { Button } from '~/components/button/button';
 import { Checkbox } from '~/components/checkbox/checkbox';
 import { FlowSettingsDialog } from '~/components/flow-settings-dialog/flow-settings-dialog';
-import { boxEdgeLine } from '~/d3/box-line/box-line-edge';
+import { boxEdgeLine, moveBoxEdge } from '~/d3/box-line/box-line-edge';
 import { BoxEdge, BoxNode } from '~/d3/box-line/models';
+import { boxEdges, boxGraph } from '~/d3/box-line/production-layout';
+import {
+  drawInlets,
+  drawProducts,
+  inletPosition,
+} from '~/d3/box-line/production-ports';
 import { num } from '~/d3/helpers';
 import {
   sankeyCenter,
@@ -55,7 +62,6 @@ import { Translate } from '~/translate/translate';
 import { TranslatePipe } from '~/translate/translate-pipe';
 import { coalesce } from '~/utils/nullish';
 import { spread } from '~/utils/object';
-import { toRecord } from '~/utils/record';
 
 export const SVG_ID = 'lab-flow-svg';
 const NODE_WIDTH = 36;
@@ -65,15 +71,20 @@ function isGroup(node: Node): boolean {
   return !!(node.expanded || node.simplifiedRecipeNames?.length);
 }
 
-interface ElkGraph extends ElkNode {
-  children: BoxNode[];
-  edges: (Link & ElkExtendedEdge)[];
+function routing(settings: FlowSettings): boolean {
+  return (
+    settings.simplify &&
+    settings.diagram === FlowDiagram.BoxLine &&
+    settings.elkAlgorithm === 'layered'
+  );
 }
 
 @Component({
   selector: 'lab-flow',
   imports: [FormsModule, Button, Checkbox, BaseResults, TranslatePipe],
   templateUrl: './flow.html',
+  styleUrl: './flow.css',
+  encapsulation: ViewEncapsulation.None,
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex flex-col gap-1 pb-3 sm:gap-2 lg:pb-6' },
 })
@@ -94,6 +105,8 @@ export class Flow {
 
   protected readonly selectedId = signal<string | undefined>(undefined);
   protected readonly flowSettings = this.preferencesStore.flowSettings;
+  protected readonly localInputs = signal(true);
+  protected readonly showRouting = computed(() => routing(this.flowSettings()));
   protected readonly hasGroups = computed(() =>
     this.flowBuilder.flowData()?.nodes.some(isGroup),
   );
@@ -409,25 +422,8 @@ export class Flow {
     flowSettings: FlowSettings,
   ): Promise<void> {
     const version = ++this.layoutVersion;
-    const routed =
-      flowSettings.simplify && flowSettings.elkAlgorithm === 'layered';
-    const graph: ElkGraph = {
-      id: 'root',
-      layoutOptions: {
-        'elk.algorithm': flowSettings.elkAlgorithm,
-        ...(routed && {
-          'elk.layered.spacing.nodeNodeBetweenLayers': '40',
-          'elk.layered.layering.strategy': 'LONGEST_PATH_SOURCE',
-        }),
-      },
-      children: flow.nodes.map((n) => ({ ...n, ...{ width: 38, height: 38 } })),
-      edges: flow.links.map((n, index) => ({
-        ...n,
-        id: `flow-edge-${index}`,
-        sources: [n.source],
-        targets: [n.target],
-      })),
-    };
+    const routed = routing(flowSettings);
+    const graph = boxGraph(flow, flowSettings.elkAlgorithm, routed);
     const result = await this.elk.layout(graph);
 
     if (
@@ -440,15 +436,11 @@ export class Flow {
     )
       return;
 
-    const boxes = toRecord(result.children);
-    const edges: BoxEdge[] = result.edges.map((edge) => ({
-      ...edge,
-      sourceNode: boxes[edge.source],
-      targetNode: boxes[edge.target],
-      section: routed ? edge.sections?.[0] : undefined,
-    }));
-
-    const svg = this.createSvg(result.width, result.height);
+    const edges = boxEdges(result.children, result.edges, flow.links, routed);
+    const svg = this.createSvg(result.width, result.height).classed(
+      'flow-layered',
+      routed,
+    );
 
     // Draw edges (draw first so nodes are drawn over them)
     const edge = svg
@@ -458,7 +450,10 @@ export class Flow {
       .selectAll<SVGGElement, unknown>('g')
       .data(edges)
       .join('g')
-      .attr('class', 'mix-blend-multiply');
+      .attr('class', routed ? 'flow-route' : 'mix-blend-multiply')
+      .classed('is-local', (e) => !!e.local)
+      .classed('is-return', (e) => !!e.inlet?.reverse)
+      .style('color', (e) => (routed ? e.color : null));
 
     svg
       .append('defs')
@@ -477,11 +472,14 @@ export class Flow {
         'd',
         'M187.2 100.9C174.8 94.1 159.8 94.4 147.6 101.6C135.4 108.8 128 121.9 128 136L128 504C128 518.1 135.5 531.2 147.6 538.4C159.7 545.6 174.8 545.9 187.2 539.1L523.2 355.1C536 348.1 544 334.6 544 320C544 305.4 536 291.9 523.2 284.9L187.2 100.9z',
       )
-      .attr('fill', (e) => e.color);
+      .attr('class', (e) => (routed && !e.inlet?.reverse ? 'flow-arrow' : null))
+      .style('color', (e) => (routed ? e.color : null))
+      .attr('fill', (e) => (e.inlet?.reverse ? '#eb8b36' : e.color));
 
     const path = edge
       .append('path')
-      .attr('d', (e) => boxEdgeLine(5)(e))
+      .attr('class', 'flow-wire')
+      .attr('d', boxEdgeLine(5))
       .attr('stroke', (e) => e.color)
       .attr('stroke-width', 2)
       .attr('marker-end', (e) => `url(#arrow-${e.id})`);
@@ -490,15 +488,18 @@ export class Flow {
       .attr('id', (e) => e.id)
       .attr('d', (e) => boxEdgeLine(0, true)(e));
 
+    if (routed) drawInlets(edge);
     const labels = svg
       .append('g')
       .selectAll<SVGTextElement, unknown>('text')
       .data(edges)
       .join('text')
-      .attr('dy', '-2px')
+      .attr('dy', (e) => (routed ? (e.inlet?.chip ? 3 : -3) : -2))
       .attr(
         'class',
-        'fill-gray-50 text-[6px] text-shadow-md text-shadow-gray-950',
+        routed
+          ? 'flow-rate pointer-events-none'
+          : 'fill-gray-50 text-[6px] text-shadow-md text-shadow-gray-950',
       );
     labels
       .append('textPath')
@@ -515,11 +516,15 @@ export class Flow {
       .data(result.children)
       .join('svg')
       .attr('class', 'overflow-visible')
+      .classed('flow-product', (d) => !!d.product)
+      .classed('flow-surplus', (d) => /(^|\|)s\|/.test(d.id))
+      .attr('width', (d) => num(d.width))
+      .attr('height', (d) => num(d.height))
       .attr('x', (d) => coalesce(d.x, 0))
       .attr('y', (d) => coalesce(d.y, 0))
       .call(
-        drag<SVGSVGElement, Node & ElkNode>()
-          .subject((d) => d as Node & ElkNode)
+        drag<SVGSVGElement, BoxNode>()
+          .subject((d) => d as BoxNode)
           .on('drag', function (this, event: { dy: number; dx: number }, d) {
             d.y = coalesce(d.y, 0) + event.dy;
             d.x = coalesce(d.x, 0) + event.dx;
@@ -527,11 +532,21 @@ export class Flow {
             // Only routes incident to the dragged node have stale endpoints.
             const moved = (e: BoxEdge): boolean =>
               e.sourceNode === d || e.targetNode === d;
-            path.filter(moved).attr('d', (e) => {
-              e.section = undefined;
-              return boxEdgeLine(5)(e);
-            });
-            textPath.filter(moved).attr('d', (e) => boxEdgeLine(0, true)(e));
+            if (routed) {
+              const movedEdges = edge.filter(moved);
+              movedEdges.each((e) => {
+                moveBoxEdge(e, d, event.dx, event.dy);
+              });
+              movedEdges.select('.flow-port').attr('transform', inletPosition);
+              // Hand positioning invalidates ELK's original fork coordinates.
+              const changed = new Set(movedEdges.data().map((e) => e.source));
+              edge
+                .filter((e) => changed.has(e.source))
+                .selectAll('.flow-fork')
+                .remove();
+            }
+            path.filter(moved).attr('d', boxEdgeLine(5));
+            textPath.filter(moved).attr('d', boxEdgeLine(0, true));
           }),
       );
 
@@ -545,12 +560,21 @@ export class Flow {
       .attr('y', 1)
       .attr('ry', 2)
       .attr('rx', 2)
-      .attr('height', 36)
-      .attr('width', 36)
+      .attr('height', (d) => num(d.height) - 2)
+      .attr('width', (d) => num(d.width) - 2)
       .attr('fill', (d) => d.color);
 
+    const content = routed
+      ? node
+          .append('svg')
+          .attr('width', 38)
+          .attr('height', 38)
+          .attr('x', (d) => (d.product ? 3 : (num(d.width) - 38) / 2))
+          .attr('y', (d) => (num(d.height) - 38) / 2 - (d.caption ? 7 : 0))
+          .attr('class', 'pointer-events-none flow-content')
+      : node;
     // Node image
-    node
+    content
       .append('svg')
       .attr('viewBox', (d) => d.icon.viewBox)
       .attr('width', 32)
@@ -562,7 +586,7 @@ export class Flow {
       .attr('class', 'pointer-events-none');
 
     // Node quality image
-    node
+    content
       .filter((d) => d.qualityIcon != null)
       .append('svg')
       .attr('viewBox', (d) => coalesce(d.qualityIcon?.viewBox, ''))
@@ -575,7 +599,7 @@ export class Flow {
       .attr('class', 'pointer-events-none');
 
     // Filter nodes with recipeIcon
-    const recipeIcon = node.filter((d) => d.recipeIcon != null) as Selection<
+    const recipeIcon = content.filter((d) => d.recipeIcon != null) as Selection<
       SVGSVGElement,
       BoxNode & { recipeIcon: IconData },
       SVGGElement,
@@ -619,7 +643,7 @@ export class Flow {
       .attr('class', 'pointer-events-none');
 
     // Add objective id
-    node
+    content
       .filter(
         (d) =>
           d.sourceLabel != null ||
@@ -631,11 +655,13 @@ export class Flow {
         'fill-white text-[6px] text-shadow-md text-shadow-black pointer-events-none',
       )
       .attr('y', 26)
-      .attr('x', 21)
+      .attr('x', routed ? 19 : 21)
+      .attr('text-anchor', routed ? 'middle' : null)
       .text((d) => d.sourceLabel ?? '#' + coalesce(d.recipeObjectiveId, ''));
 
     // Node text
-    node
+    content
+      .filter((d) => !d.product)
       .append('text')
       .attr(
         'class',
@@ -644,11 +670,18 @@ export class Flow {
       .style('text-anchor', 'middle')
       .attr('y', 35)
       .attr('x', 19)
+      .classed('flow-quantity', routed)
       .text((d) => d.text);
 
+    if (routed) drawProducts(node);
     if (flowSettings.simplify)
       this.highlightRoutes(node, edge, labels, (d) => d);
-    this.finishChart(svg, node, () => 38);
+    this.finishChart(
+      svg,
+      node,
+      (d) => num(d.height),
+      routed ? (d): number => num(d.width) : undefined,
+    );
   }
 
   private highlightRoutes<D extends Node, E>(
@@ -660,6 +693,24 @@ export class Flow {
     const links = edges.data().map(original);
     const incoming = Map.groupBy(links, (l) => l.target);
     const outgoing = Map.groupBy(links, (l) => l.source);
+    function clear(): void {
+      nodes.attr('opacity', null);
+      edges.attr('opacity', null).classed('traced', false);
+      labels.attr('opacity', null);
+    }
+    edges
+      .select<SVGGElement>('.flow-port')
+      .on('mouseenter focus', (_, selected) => {
+        const { source, target } = original(selected);
+        nodes.attr('opacity', (d) =>
+          d.id === source || d.id === target ? null : 0.15,
+        );
+        edges
+          .attr('opacity', (d) => (d === selected ? null : 0.15))
+          .classed('traced', (d) => d === selected);
+        labels.attr('opacity', (d) => (d === selected ? null : 0.15));
+      })
+      .on('mouseleave blur', clear);
     nodes
       .on('mouseenter', (_, node) => {
         // Each Set visits newly added nodes once. Keep the two directions
@@ -678,14 +729,12 @@ export class Flow {
         nodes.attr('opacity', (d) =>
           upstream.has(d.id) || downstream.has(d.id) ? null : 0.15,
         );
-        edges.attr('opacity', opacity);
+        edges
+          .attr('opacity', opacity)
+          .classed('traced', (e) => opacity(e) == null);
         labels.attr('opacity', opacity);
       })
-      .on('mouseleave', () => {
-        nodes.attr('opacity', null);
-        edges.attr('opacity', null);
-        labels.attr('opacity', null);
-      });
+      .on('mouseleave', clear);
   }
 
   private getLayout(
@@ -739,12 +788,13 @@ export class Flow {
     svg: Chart,
     nodes: Selection<SVGSVGElement, D, SVGGElement, unknown>,
     height: (d: D) => number,
+    nodeWidth?: (d: D) => number,
   ): void {
     this.svg = svg;
     nodes.on('click', this.activateNode);
     const groups = nodes
       .filter(isGroup)
-      .attr('width', 38)
+      .attr('width', nodeWidth ?? ((): number => 38))
       .attr('height', (d) => Math.max(1, height(d)))
       .attr('role', 'button')
       .attr('tabindex', 0)
@@ -757,16 +807,17 @@ export class Flow {
       });
 
     // Draw above the icons, leaving the lower half for objective and rate labels.
-    const badge = groups
-      .append('g')
-      .attr('aria-hidden', 'true')
-      .attr(
-        'transform',
-        (d) => `translate(1,${Math.max(-4, height(d) / 2 - 16)})`,
-      );
     const label = (d: Node): string =>
       d.expanded ? '−' : `+${d.simplifiedRecipeNames?.length ?? 0}`;
     const width = (d: Node): number => 7 * label(d).length + 7;
+    const badge = groups
+      .append('g')
+      .attr('aria-hidden', 'true')
+      .attr('transform', (d) =>
+        nodeWidth
+          ? `translate(${nodeWidth(d) - width(d) + 3},-5)`
+          : `translate(1,${Math.max(-4, height(d) / 2 - 16)})`,
+      );
     badge
       .append('rect')
       .attr('width', width)

@@ -2,7 +2,9 @@ import { TestBed } from '@angular/core/testing';
 
 import rawData from '/public/data/aef/data.json';
 import rawHash from '/public/data/aef/hash.json';
+import rawTransfer from '/public/data/aef/transfer.json';
 import { ModData } from '~/data/schema/mod-data';
+import { FlowBuilder } from '~/flow/flow-builder';
 import { Rational, rational } from '~/rational/rational';
 import { ItemsStore } from '~/state/items/items-store';
 import type { ObjectiveBase } from '~/state/objectives/objective';
@@ -14,6 +16,7 @@ import { SettingsStore } from '~/state/settings/settings-store';
 import { TestModule } from '~/tests/test-module';
 
 import { endfieldAdjustmentProvider } from '../adapters/calculation-extension';
+import { EndfieldTransferData } from '../domain/transfer';
 import { EndfieldStore } from '../state/endfield-store';
 import { BaseCalculation } from './base-calculation';
 import {
@@ -22,6 +25,7 @@ import {
   decodeBasePlan,
   encodeBasePlan,
 } from './base-plan';
+import { BaseResults } from './base-results';
 
 function objective(
   targetId: string,
@@ -173,6 +177,31 @@ describe('industrial base plans', () => {
       tundra: { iron_ore: rational.zero },
     });
   });
+
+  it('restores preset rates and automatic devices without leaving stale overrides in a link', () => {
+    const store = new BasePlanStore();
+    store.apply({ mode: 'bases' });
+    const site = 'map02_lv002';
+    const forge = 'environment_run_magic_spawner_2';
+    const preset = rational(6);
+    store.selectBase(site);
+    store.setResource('jinlong', 'iron_ore', rational.zero, preset);
+    store.edit(site, 'environmentOverrides', forge, rational.zero);
+    store.selectBase('map01_lv001');
+    // A pending field edit from Wuling must not change the newly selected region.
+    store.setResource('jinlong', 'iron_ore', rational.one, preset);
+    store.edit(site, 'environmentOverrides', forge, rational.one);
+    const saved = decodeBasePlan(encodeBasePlan(store.state()));
+    expect(saved.resourceOverrides.jinlong?.iron_ore).toEqual(rational.zero);
+    expect(saved.production[site]?.environmentOverrides[forge]).toEqual(
+      rational.zero,
+    );
+    store.selectBase(site);
+    store.setResource('jinlong', 'iron_ore', preset, preset);
+    store.edit(site, 'environmentOverrides', forge);
+    store.apply({ mode: 'draft' });
+    expect(encodeBasePlan(store.state())).toBeUndefined();
+  });
 });
 
 describe('regional objective preparation', () => {
@@ -256,6 +285,54 @@ describe('regional objective preparation', () => {
       expect(job.bases[1].objectives).toEqual([]);
       expect(job.bases[1].requireMachinesOutput).toBeFalse();
     }
+  });
+
+  it('shows the same exact regional stock in the worker result, table and flow after a region switch', async () => {
+    settings['transferResource'].set(rawTransfer as EndfieldTransferData);
+    store.apply(
+      decodeBasePlan(
+        'b*map01_lv001*map01_lv001~o~iron_cmpt~1~0~0*map01_lv002~o~iron_cmpt~1/3~0~0',
+      ),
+    );
+    const fixture = TestBed.createComponent(BaseResults);
+    const flow = TestBed.inject(FlowBuilder);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(calculation.workerError()).toBeUndefined();
+    const stock = calculation.result().regions['tundra'].inventory['iron_cmpt'];
+    expect(stock.mul(rational(60))).toEqual(rational(80));
+    expect(fixture.nativeElement.textContent).toContain('Ferrium Part · 80/m');
+    const sites = (): string[] =>
+      Array.from(
+        fixture.nativeElement.querySelectorAll('details summary'),
+        (node: HTMLElement) => node.innerText.trim(),
+      );
+    expect(sites()).toEqual([
+      'endfield.bases.names.map01_lv001',
+      'endfield.bases.names.map01_lv002',
+    ]);
+    const graph = flow.flowData()!;
+    const balance = 'warehouse|tundra|iron_cmpt';
+    expect(
+      graph.links
+        .filter((edge) => edge.target === balance)
+        .map((edge) => edge.source)
+        .sort(),
+    ).toEqual(['map01_lv001|i|iron_cmpt', 'map01_lv002|i|iron_cmpt']);
+    expect(
+      graph.links
+        .filter((edge) => edge.source === balance)
+        .map((edge) => edge.target),
+    ).toEqual(['final|tundra|iron_cmpt']);
+    store.selectBase('map02_lv002');
+    store.setObjectives('map02_lv002', [objective('iron_cmpt')]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(sites()).toEqual(['endfield.bases.names.map02_lv002']);
+    expect(Object.keys(calculation.result().regions)).toEqual(['jinlong']);
+    expect(
+      flow.flowData()!.nodes.some((node) => node.id === balance),
+    ).toBeFalse();
   });
 
   it('only waits for the transfer catalog in a receiving region', () => {

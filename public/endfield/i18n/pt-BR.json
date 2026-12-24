@@ -1,4 +1,11 @@
 {
+  "flowSettings": {
+    "routing": "Traçado das conexões",
+    "localInputs": "Entradas locais",
+    "localInputsTooltip": "Oculta conexões longas entre áreas. Passe o cursor sobre um nó para ver o trajeto completo.",
+    "sharedTrunk": "Linha comum",
+    "sharedTrunkTooltip": "Os fluxos do mesmo material com a mesma origem compartilham uma linha antes de se ramificarem."
+  },
   "options": {
     "theme": {
       "dark": "Escuro"

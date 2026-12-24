@@ -7,6 +7,11 @@
   "flowSettings": {
     "simplify": "Simplify flow",
     "simplifyTooltip": "Group production lines and internal loops. Keep feeds and returns separate, along with final outputs, specified machines, surplus and warehouse transfers.",
+    "routing": "Link routing",
+    "localInputs": "Local inputs",
+    "localInputsTooltip": "Mark shortened branches with //. Hover over an input or node to trace the full route.",
+    "sharedTrunk": "Shared trunk",
+    "sharedTrunkTooltip": "Flows of the same item from one source share a line before branching off.",
     "internalRate": "{{ rate }} used within this group",
     "simplifiedNode": "Grouped processes",
     "expandGroup": "Expand intermediate steps",

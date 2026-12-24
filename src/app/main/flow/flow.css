@@ -1,0 +1,116 @@
+/* D3 creates the SVG outside Angular's emulated style scope. */
+#lab-flow-svg .flow-layered {
+  .flow-route,
+  .flow-arrow {
+    --wire: oklch(
+      from color-mix(in srgb, currentcolor 55%, var(--color-gray-50))
+        clamp(0.46, l, 0.82) min(0.17, calc(c * 2)) h
+    );
+  }
+
+  .flow-wire,
+  .flow-cut path:first-child {
+    stroke: var(--wire);
+    stroke-width: 1.6;
+    stroke-linejoin: round;
+  }
+
+  .is-return .flow-wire {
+    stroke: #eb8b36;
+    stroke-dasharray: 5 3;
+  }
+
+  .flow-arrow,
+  .flow-fork,
+  .flow-cut path:last-child {
+    fill: var(--wire);
+  }
+
+  .flow-cut {
+    display: none;
+    pointer-events: none;
+  }
+
+  .flow-port {
+    outline: none;
+    cursor: crosshair;
+  }
+
+  .flow-port rect,
+  .overflow-visible > rect:first-of-type {
+    fill: var(--color-gray-900);
+    stroke: var(--color-gray-600);
+  }
+
+  .flow-surplus > rect:first-of-type {
+    rx: 50%;
+    stroke-dasharray: 3 3;
+  }
+
+  .flow-product > rect:first-of-type {
+    rx: 5px;
+  }
+
+  .flow-content {
+    overflow: visible;
+  }
+
+  .flow-caption,
+  .flow-rate,
+  .flow-product-title,
+  .flow-product-rate {
+    font-size: 11px;
+    font-weight: 500;
+    fill: var(--color-gray-50);
+  }
+
+  .flow-product-title {
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .flow-product-rate {
+    fill: var(--color-gray-200);
+  }
+
+  .flow-quantity {
+    font-size: 9px;
+    font-weight: 600;
+    paint-order: stroke;
+    stroke: #101316;
+    stroke-width: 2px;
+  }
+
+  .flow-accent {
+    fill: var(--color-brand-400);
+  }
+
+  .flow-route.traced .flow-wire {
+    stroke-width: 2.4;
+  }
+
+  .flow-port:is(:hover, :focus-visible) rect,
+  .overflow-visible:hover > rect:first-of-type {
+    stroke: var(--color-brand-400);
+    stroke-width: 2;
+  }
+}
+
+#lab-flow-svg.local-inputs .flow-route.is-local:not(.traced) {
+  .flow-wire,
+  .flow-fork {
+    visibility: hidden;
+  }
+
+  .flow-cut {
+    display: initial;
+  }
+
+  .flow-port rect {
+    stroke: var(--wire);
+  }
+}
+
+#lab-flow-svg.local-inputs .flow-fork.trunk-only {
+  visibility: hidden;
+}

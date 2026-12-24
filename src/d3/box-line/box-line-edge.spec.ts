@@ -1,6 +1,32 @@
-import { boxEdgeLine, getIntersect, getOffset } from './box-line-edge';
+import {
+  boxEdgeLine,
+  getIntersect,
+  getOffset,
+  moveBoxEdge,
+} from './box-line-edge';
+import { BoxEdge } from './models';
 
 describe('boxEdgeLine', () => {
+  it('keeps arrows outside the inlet when a dragged card passes the last bend', () => {
+    for (const reverse of [false, true]) {
+      const sign = reverse ? -1 : 1;
+      const edge = {
+        sourceNode: { y: 12, height: 58 },
+        targetNode: { y: 112, height: 58 },
+        inlet: { x: reverse ? -192 : 122, width: 70, y: 41, reverse },
+        section: {
+          startPoint: { x: 90 * sign, y: 41 },
+          endPoint: { x: 192 * sign, y: 41 },
+        },
+      } as BoxEdge;
+      moveBoxEdge(edge, edge.targetNode, -100 * sign, 100);
+      const bends = edge.section!.bendPoints!;
+      expect(bends[0].x * sign).toBeGreaterThan(90);
+      expect(bends[bends.length - 1].x * sign).toBeLessThan(22);
+      expect(boxEdgeLine(5)(edge)).toContain(`L${87 * sign},141`);
+    }
+  });
+
   it('follows the layout bends and labels the longest straight segment', () => {
     const edge = {
       section: {

@@ -12,6 +12,15 @@ export function boxEdgeLine(
   return (e: BoxEdge): string | null => {
     const generator = line();
     if (e.section) {
+      if (forceLtr && e.inlet) {
+        // Rates belong beside the consumer, never on a shared trunk.
+        const { x, y, width, reverse } = e.inlet;
+        const icon = e.inlet.chip ? 20 : 0;
+        return generator([
+          [x + (reverse ? 10 : icon), y],
+          [x + width - (reverse ? 0 : 10), y],
+        ]);
+      }
       const { startPoint, bendPoints = [], endPoint } = e.section;
       const points = [startPoint, ...bendPoints, endPoint].map(
         ({ x, y }): [number, number] => [x, y],
@@ -171,4 +180,62 @@ function getNodeValue(node: BoxNode, type: 'x' | 'y'): number {
   const diam = type === 'x' ? node.width : node.height;
   const offset = coalesce(diam, 0) / 2;
   return value + offset;
+}
+
+/** Move the connection with the node while keeping each inlet horizontal. */
+export function moveBoxEdge(
+  e: BoxEdge,
+  node: BoxNode,
+  dx: number,
+  dy: number,
+): void {
+  const { section, inlet } = e;
+  if (!section || !inlet) return;
+  const { startPoint: start, endPoint: end } = section;
+  if (e.sourceNode === node) {
+    start.x += dx;
+    start.y += dy;
+  }
+  if (e.targetNode === node) {
+    end.x += dx;
+    end.y += dy;
+    inlet.x += dx;
+    inlet.y += dy;
+  }
+
+  const direction = inlet.reverse ? -1 : 1;
+  const from = start.x + direction * 10;
+  const to = end.x - direction * (inlet.width + 10);
+  const bends = section.bendPoints;
+  if (
+    bends?.length &&
+    (to - from) * direction >= 0 &&
+    (bends[0].x - from) * direction >= 0 &&
+    (to - bends[bends.length - 1].x) * direction >= 0
+  ) {
+    bends[0].y = start.y;
+    bends[bends.length - 1].y = end.y;
+  } else if ((to - from) * direction >= 0) {
+    const x = (from + to) / 2;
+    section.bendPoints = [
+      { x, y: start.y },
+      { x, y: end.y },
+    ];
+  } else {
+    // A dragged card can pass its feeder. Turn between the rows, or
+    // above both nodes when their vertical spans overlap.
+    const [upper, lower] =
+      num(e.sourceNode.y) < num(e.targetNode.y)
+        ? [e.sourceNode, e.targetNode]
+        : [e.targetNode, e.sourceNode];
+    const bottom = num(upper.y) + num(upper.height);
+    const y =
+      bottom < num(lower.y) ? (bottom + num(lower.y)) / 2 : num(upper.y) - 10;
+    section.bendPoints = [
+      { x: from, y: start.y },
+      { x: from, y },
+      { x: to, y },
+      { x: to, y: end.y },
+    ];
+  }
 }

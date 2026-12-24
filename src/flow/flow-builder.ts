@@ -21,7 +21,7 @@ import { Translate } from '~/translate/translate';
 import { coalesce } from '~/utils/nullish';
 
 import { FlowData } from './flow-data';
-import { Link } from './link';
+import { Link, linkMaterial } from './link';
 import { Node } from './node';
 import { MaterialFlow, simplifyFlow } from './simplify-flow';
 
@@ -118,9 +118,10 @@ export class FlowBuilder {
           [],
         );
         const part = rate.div(total);
-        const { linkText, linkSize } = prefs.flowSettings;
+        const { linkText, linkSize, simplify } = prefs.flowSettings;
         return {
           color: region.data.iconRecord.item[itemId].color,
+          ...(simplify && this.materialInfo(itemId, region.data)),
           text: this.linkText(
             this.stepLinkValue(step, linkText),
             part,
@@ -412,12 +413,14 @@ export class FlowBuilder {
       );
     }
 
+    // Preserve exact shares through retargeting, even with labels and widths off.
+    const fractions = new Map<Link, Rational>();
     const flow: FlowData = {
       nodes: materialFlow.nodes,
       links: materialFlow.links.map((link) => {
         const itemStep = stepItemMap[link.itemId];
         const item = data.itemRecord[link.itemId];
-        return {
+        const edge: Link = {
           source: link.source,
           target: link.target,
           text: this.linkText(
@@ -428,6 +431,8 @@ export class FlowBuilder {
             suffix,
           ),
           color: data.iconRecord.item[item.id].color,
+          ...(preferences.flowSettings.simplify &&
+            this.materialInfo(link.itemId, data)),
           value: this.linkSize(
             stepValue[itemStep.id],
             link.fraction,
@@ -435,6 +440,9 @@ export class FlowBuilder {
             item.stack,
           ),
         };
+        if (preferences.flowSettings.simplify)
+          fractions.set(edge, link.fraction);
+        return edge;
       }),
     };
 
@@ -471,15 +479,43 @@ export class FlowBuilder {
       l.target = reSourceTargets.get(l.target) ?? l.target;
     });
 
-    // Mark bidirectional nodes
-    flow.links.forEach((l) => {
-      if (
-        flow.links.some((m) => l.target === m.source && l.source === m.target)
-      )
-        l.bidi = true;
-    });
+    // Only the smaller of two opposite flows of the same item is a return.
+    for (const edge of flow.links) {
+      const material = edge[linkMaterial];
+      for (const reverse of flow.links) {
+        if (edge.target !== reverse.source || edge.source !== reverse.target)
+          continue;
+        edge.bidi = true;
+        if (!material) break;
+        if (edge === reverse || reverse[linkMaterial]?.id !== material.id)
+          continue;
+        const share = fractions.get(edge);
+        const opposite = fractions.get(reverse);
+        if (
+          share &&
+          opposite &&
+          (share.lt(opposite) ||
+            (share.eq(opposite) && edge.target === `i|${material.id}`))
+        )
+          material.returning = true;
+        break;
+      }
+    }
 
     return flow;
+  }
+
+  private materialInfo(
+    id: string,
+    data: AdjustedDataset,
+  ): Pick<Link, typeof linkMaterial> {
+    return {
+      [linkMaterial]: {
+        id,
+        name: data.itemRecord[id].name,
+        icon: data.iconRecord.item[id],
+      },
+    };
   }
 
   private stepLinkValue(step: Step, prop: LinkValue): Rational {

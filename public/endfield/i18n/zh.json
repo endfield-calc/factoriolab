@@ -7,6 +7,11 @@
   "flowSettings": {
     "simplify": "自动简化流程图",
     "simplifyTooltip": "按产线合并中间工序和内部循环，分别显示跨组的投入和返料。保留最终产出、指定设备、盈余和仓库交接。",
+    "routing": "连线方式",
+    "localInputs": "就近接入",
+    "localInputsTooltip": "用 // 标出收起的长线。将鼠标移到物料入口或节点上可查看完整路径。",
+    "sharedTrunk": "主干分流",
+    "sharedTrunkTooltip": "同一来源的同种物料共用一条主干线，再分流到各工序。",
     "internalRate": "其中组内消耗 {{ rate }}",
     "simplifiedNode": "已合并工序",
     "expandGroup": "展开中间工序",

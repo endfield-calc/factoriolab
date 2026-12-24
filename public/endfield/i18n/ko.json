@@ -1,4 +1,11 @@
 {
+  "flowSettings": {
+    "routing": "연결선 표시 방식",
+    "localInputs": "입력선 단축",
+    "localInputsTooltip": "구역을 가로지르는 긴 연결선을 숨깁니다. 노드에 마우스를 올리면 전체 경로가 표시됩니다.",
+    "sharedTrunk": "공통선 분기",
+    "sharedTrunkTooltip": "같은 공급원에서 나오는 동일한 재료는 하나의 선으로 표시한 뒤 각 공정으로 분기합니다."
+  },
   "options": {
     "theme": {
       "endfield": "엔드필드"

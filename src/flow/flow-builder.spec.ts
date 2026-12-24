@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
-import { BasePlanStore } from '~/endfield/bases/base-plan';
+import { BasePlanStore, regionResourceRates } from '~/endfield/bases/base-plan';
 import { rational } from '~/rational/rational';
 import { Step } from '~/solver/step';
 import { initialColumnsState } from '~/state/preferences/columns-state';
@@ -20,6 +20,7 @@ import { spread } from '~/utils/object';
 
 import { FlowBuilder, MIN_LINK_VALUE } from './flow-builder';
 import { FlowData } from './flow-data';
+import { linkMaterial } from './link';
 
 describe('FlowService', () => {
   let service: FlowBuilder;
@@ -37,6 +38,7 @@ describe('FlowService', () => {
     TestBed.configureTestingModule({ imports: [TestModule] });
     service = TestBed.inject(FlowBuilder);
     mocks = TestBed.inject(Mocks);
+    mocks.preferencesStore.apply({ flowSettings: initialFlowSettings });
   });
 
   it('should be created', () => {
@@ -53,6 +55,57 @@ describe('FlowService', () => {
       spyOn(service['objectivesStore'], 'steps').and.returnValue(mocks.steps());
       expect(service.flowData()).toBeUndefined();
       expect(service.buildGraph).toHaveBeenCalled();
+    });
+
+    it('keeps base and warehouse link materials out of the JSON export', () => {
+      const id = ItemId.Water;
+      const data = mocks.getAdjustedDataset();
+      data.locationRecord['tundra'] = { id: 'tundra', name: 'Tundra' };
+      spyOn(service['bases'], 'regions').and.returnValue({
+        tundra: {
+          data,
+          settings: mocks.settingsStore.settings(),
+          recipeSettings: mocks.recipesStore.settings(),
+          fixed: [],
+          mineIds: new Set(),
+          resourceRates: regionResourceRates(undefined),
+        },
+      });
+      spyOn(service['bases'], 'result').and.returnValue({
+        resultType: 'solved',
+        bases: {
+          map01_lv001: {
+            steps: [
+              {
+                id: '0',
+                recipeId: RecipeId.Water,
+                itemId: id,
+                items: rational.one,
+                outputs: { [id]: rational.one },
+              },
+            ],
+            warehouse: { input: {}, output: { [id]: rational.one } },
+            environmentRuns: {},
+          },
+        },
+        regions: {},
+        transfers: [],
+      });
+      TestBed.inject(BasePlanStore).apply({ mode: 'bases' });
+      mocks.preferencesStore.load({ flowSettings: { simplify: false } });
+      const original = service.flowData()!;
+      expect(original.links.some((edge) => linkMaterial in edge)).toBeFalse();
+
+      mocks.preferencesStore.load({ flowSettings: { simplify: true } });
+      const simplified = service.flowData()!;
+      expect(simplified.links.length).toBe(2);
+      for (const edge of simplified.links)
+        expect(edge[linkMaterial]).toEqual({
+          id,
+          name: data.itemRecord[id].name,
+          icon: data.iconRecord.item[id],
+        });
+      expect(JSON.stringify(simplified)).toBe(JSON.stringify(original));
     });
   });
 
@@ -197,6 +250,29 @@ describe('FlowService', () => {
           (edge) => edge.source === 'i|raw' && edge.target === 'r|b',
         ),
       ).toEqual(jasmine.objectContaining({ text: '45/m', value: 45 }));
+    });
+
+    it('distinguishes folded materials sharing the same name and icon', () => {
+      const { data, steps, preferences } = sharedIntermediate();
+      const icon = data.iconRecord.item['raw'];
+      data.iconRecord.item['final-a'] = icon;
+      data.itemRecord['raw'].name = 'Shared';
+      data.itemRecord['final-a'].name = 'Shared';
+      const { links } = service.buildGraph(
+        steps,
+        '/m',
+        mocks.settingsStore.settings(),
+        preferences,
+        data,
+      );
+      expect(links.find((l) => l.target === 'r|a')?.[linkMaterial]).toEqual({
+        id: 'raw',
+        name: 'Shared',
+        icon,
+      });
+      expect(
+        links.find((l) => l.target === 'o|final-a')?.[linkMaterial],
+      ).toEqual({ id: 'final-a', name: 'Shared', icon });
     });
 
     it('expands matching process ids only in the chosen base, preserving actual rates', () => {
@@ -488,7 +564,73 @@ describe('FlowService', () => {
           .map((l) => l.text)
           .sort(),
       ).toEqual(['100/m', '80/m']);
+      expect(
+        graph.links
+          .filter((l) => l[linkMaterial]?.returning)
+          .map((l) => l.text),
+      ).toEqual(['80/m']);
       expect(graph.links.some((l) => l.source === l.target)).toBeFalse();
+    });
+
+    it('marks the smaller feed or breaks a tie at the item when rates are hidden', () => {
+      const { data, preferences } = sharedIntermediate();
+      preferences.flowSettings.linkSize = LinkValue.None;
+      preferences.flowSettings.linkText = LinkValue.None;
+      for (const [feed, target] of [
+        [80n, 'r|basic'],
+        [100n, 'i|raw'],
+      ] as const) {
+        const { links } = service.buildGraph(
+          [
+            {
+              id: 'raw',
+              itemId: 'raw',
+              items: rational(100n),
+              parents: { array: rational(feed, 100n) },
+              output: feed < 100n ? rational(100n - feed) : undefined,
+            },
+            { id: 'array', recipeId: 'basic', outputs: { raw: rational.one } },
+          ],
+          '/m',
+          mocks.settingsStore.settings(),
+          preferences,
+          data,
+        );
+        expect(links.filter((l) => l.bidi).length).toBe(2);
+        expect(
+          links.filter((l) => l[linkMaterial]?.returning).map((l) => l.target),
+        ).toEqual([target]);
+      }
+    });
+
+    it('keeps opposite flows of different materials bidirectional without a return', () => {
+      const { data, preferences } = sharedIntermediate();
+      const { links } = service.buildGraph(
+        [
+          { id: 'a', recipeId: 'a', outputs: { raw: rational.one } },
+          { id: 'b', recipeId: 'b', outputs: { mid: rational.one } },
+          {
+            id: 'raw',
+            itemId: 'raw',
+            items: rational.one,
+            parents: { b: rational(1n, 2n) },
+            output: rational(1n, 2n),
+          },
+          {
+            id: 'mid',
+            itemId: 'mid',
+            items: rational.one,
+            parents: { a: rational.one },
+          },
+        ],
+        '/m',
+        mocks.settingsStore.settings(),
+        preferences,
+        data,
+      );
+      expect(links.filter((l) => l.bidi).length).toBe(2);
+      for (const link of links)
+        expect(link[linkMaterial]?.returning).toBeUndefined();
     });
 
     it('reports the share of a harvest used for seeds inside the line', () => {

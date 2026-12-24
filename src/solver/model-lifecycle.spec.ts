@@ -1,10 +1,10 @@
-import { Model } from 'glpk-ts';
+import { loadModule, Model } from 'glpk-ts';
 
 import { initializeGlpk, releaseGlpkModel } from './model-lifecycle';
 
 describe('GLPK model lifecycle', () => {
   it('releases only the owned model and keeps repeated solves memory-stable', async () => {
-    const module = (await initializeGlpk(
+    const module = (await loadModule(
       typeof window === 'undefined'
         ? 'node_modules/glpk-wasm/dist/glpk.all.wasm'
         : 'glpk.all.wasm',
@@ -31,6 +31,13 @@ describe('GLPK model lifecycle', () => {
     other.addVar({ lb: 0 });
     try {
       const before = usage();
+      // A host can load GLPK directly before the app caches it for synchronous disposal.
+      const first = new Model();
+      releaseGlpkModel(first);
+      releaseGlpkModel(first);
+      await initializeGlpk();
+      expect(usage()).toEqual(before);
+
       for (let i = 0; i < 100; i++) {
         const model = new Model();
         try {

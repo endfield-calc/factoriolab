@@ -1,6 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { select } from 'd3';
 
+import { boxEdges, boxGraph } from '~/d3/box-line/production-layout';
+import { linkMaterial } from '~/flow/link';
 import { FlowDiagram } from '~/state/preferences/flow-diagram';
 import { initialFlowSettings } from '~/state/preferences/flow-settings';
 import { Mocks } from '~/tests/mocks/mocks';
@@ -25,7 +27,10 @@ describe('Flow', () => {
       imports: [TestModule, Flow],
     }).compileComponents();
 
+    // Switching the diagram in one fixture must not set another's preferences.
+    spyOn(Storage.prototype, 'setItem');
     mocks = TestBed.inject(Mocks);
+    mocks.preferencesStore.apply({ flowSettings: initialFlowSettings });
     fixture = TestBed.createComponent(Flow);
     component = fixture.componentInstance;
     fixture.detectChanges();
@@ -65,6 +70,106 @@ describe('Flow', () => {
     expect(builder.expanded().size).toBe(0);
     fixture.detectChanges();
     expect(collapse()).toBeNull();
+  });
+
+  it('restores the return path to the feedstock inlet after left-to-right layout', () => {
+    const sample = mocks.flow();
+    const nodes = ['i|copper', 'array'].map((id) => ({
+      ...sample.nodes[0],
+      id,
+    }));
+    const material = { id: 'copper', name: 'Copper', icon: nodes[0].icon };
+    const links = [
+      {
+        ...sample.links[0],
+        source: nodes[0].id,
+        target: nodes[1].id,
+        [linkMaterial]: material,
+      },
+      {
+        ...sample.links[0],
+        source: nodes[1].id,
+        target: nodes[0].id,
+        [linkMaterial]: { ...material, returning: true },
+      },
+    ];
+    const graph = boxGraph({ nodes, links }, 'layered', true);
+    const feed = graph.children[0];
+    feed.x = 10;
+    const returning = graph.edges[1];
+    expect(feed.ports?.map((p) => p.id)).toContain(returning.sources[0]);
+    expect(returning.sources).not.toEqual(graph.edges[0].sources);
+    const section = {
+      id: 'return',
+      startPoint: { x: 120, y: 50 },
+      bendPoints: [
+        { x: 200, y: 50 },
+        { x: 200, y: 20 },
+      ],
+      endPoint: { x: 800, y: 20 },
+    };
+    returning.sections = [section];
+    const edge = boxEdges(graph.children, [returning], links, true)[0];
+    expect(edge.sourceNode.id).toBe('array');
+    expect(edge.section?.startPoint).toEqual(section.endPoint);
+    expect(edge.section?.bendPoints).toEqual([...section.bendPoints].reverse());
+    expect(edge.section?.endPoint).toEqual({ x: feed.x + feed.width!, y: 50 });
+    expect(edge.inlet?.reverse).toBeTrue();
+    expect(edge.local).toBeFalsy();
+  });
+
+  it('shares only matching outlets and keeps distant inputs traceable across switching and dragging', async () => {
+    const sample = mocks.flow();
+    const nodes = ['i|a', 'b', 'c', 'd', 'e', 'o|product'].map((id) => ({
+      ...sample.nodes[0],
+      id,
+      name: id,
+    }));
+    const links = [
+      ['i|a', 'b', 'a'],
+      ['b', 'c', 'b'],
+      ['c', 'd', 'c'],
+      ['d', 'e', 'd'],
+      ['e', 'o|product', 'e'],
+      ['i|a', 'o|product', 'a'],
+      ['i|a', 'o|product', 'different'],
+    ].map(([source, target, id]) => ({
+      ...sample.links[0],
+      source,
+      target,
+      text: '5/m',
+      [linkMaterial]: { id, name: id, icon: nodes[0].icon },
+    }));
+    const graph = boxGraph({ nodes, links }, 'layered', true);
+    expect(graph.edges[0].sources).toEqual(graph.edges[5].sources);
+    expect(graph.edges[5].sources).not.toEqual(graph.edges[6].sources);
+    const settings = { ...initialFlowSettings, simplify: true };
+    mocks.preferencesStore.apply({ flowSettings: settings });
+    fixture.detectChanges();
+    await component.rebuildChart({ nodes, links }, settings);
+    const root: HTMLElement = fixture.nativeElement;
+    const svg = component['svg']!.node()!;
+    const local = svg.querySelectorAll('.is-local');
+    expect(local.length).toBe(1);
+    const port = local[0].querySelector<SVGGElement>('.flow-port')!;
+    const wire = local[0].querySelector('.flow-wire')!;
+    expect(getComputedStyle(wire).visibility).toBe('hidden');
+    port.dispatchEvent(new MouseEvent('mouseenter'));
+    expect(getComputedStyle(wire).visibility).toBe('visible');
+    port.dispatchEvent(new MouseEvent('mouseleave'));
+    expect(getComputedStyle(wire).visibility).toBe('hidden');
+    root
+      .querySelector<HTMLButtonElement>(
+        'button[text="flowSettings.sharedTrunk"]',
+      )!
+      .click();
+    fixture.detectChanges();
+    expect(getComputedStyle(wire).visibility).toBe('visible');
+    expect(component['svg']!.node()).toBe(svg);
+    const before = port.getAttribute('transform');
+    dragAndDropSelector(fixture, '#lab-flow-svg svg.flow-product', 20, 20);
+    expect(port.isConnected).toBeTrue();
+    expect(port.getAttribute('transform')).not.toBe(before);
   });
 
   for (const diagram of [FlowDiagram.Sankey, FlowDiagram.BoxLine]) {

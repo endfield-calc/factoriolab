@@ -1,5 +1,5 @@
 import { FlowData } from '~/flow/flow-data';
-import { Link } from '~/flow/link';
+import { Link, linkMaterial } from '~/flow/link';
 import { Rational, rational } from '~/rational/rational';
 import { Step } from '~/solver/step';
 
@@ -21,7 +21,7 @@ interface BaseFlowOptions {
     rate: Rational,
     total: Rational,
     region: BasePlanRegion,
-  ) => Pick<Link, 'text' | 'value' | 'color'>;
+  ) => Pick<Link, 'text' | 'value' | 'color' | typeof linkMaterial>;
 }
 
 /** Join local production graphs at regional stock balances. All quantities are physical rates. */

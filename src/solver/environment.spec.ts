@@ -380,6 +380,29 @@ describe('environment device layout', () => {
     expect(validateEnvironmentActivity(context, [a, b], { run }, valueOf)).toBe(
       false,
     );
+    // A fixed count is charged in full. Only whole forges can project fields.
+    const manual = { ...context, overrides: { run: rational(7, 2) } };
+    values.set(run, 3.5);
+    expect(
+      validateEnvironmentActivity(manual, [a, b], { run }, valueOf),
+    ).toBeTrue();
+    values.set(b.variable, 11);
+    expect(
+      validateEnvironmentActivity(manual, [a, b], { run }, valueOf),
+    ).toBeFalse();
+    values.set(b.variable, 9.5);
+    expect(
+      validateEnvironmentActivity(manual, [a, b], { run }, valueOf),
+    ).toBeFalse();
+    values.set(a.variable, 0);
+    values.set(b.variable, 0);
+    expect(
+      validateEnvironmentActivity(manual, [a, b], { run }, valueOf),
+    ).toBeFalse();
+    values.set(run, 0);
+    expect(
+      validateEnvironmentActivity(manual, [a, b], { run }, valueOf),
+    ).toBeTrue();
     values.set(a.variable, 2.1);
     values.set(b.variable, 1.1);
     values.set(run, 2);

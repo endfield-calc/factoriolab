@@ -31,9 +31,10 @@ const built = await build({
   write: false,
   logLevel: 'silent',
 });
-const { emptyModHash, updateHash, rational, parseMachine, parseRecipe } = await import(
-  `data:text/javascript;base64,${Buffer.from(built.outputFiles[0].contents).toString('base64')}`
-);
+const { emptyModHash, updateHash, rational, parseMachine, parseRecipe } =
+  await import(
+    `data:text/javascript;base64,${Buffer.from(built.outputFiles[0].contents).toString('base64')}`
+  );
 
 function assertAmount(value, name, strictlyPositive = false) {
   assert.ok(
@@ -89,7 +90,11 @@ test('environment requirements and producer classifications survive publication 
   const recipes = new Map(data.recipes.map((recipe) => [recipe.id, recipe]));
   const environment = data.endfield.environment;
   assert.deepEqual(environment.fieldSize, [5, 5]);
-  const gases = new Map(environment.runs.filter((run) => run.gasEnv != null).map((run) => [run.gasEnv, run]));
+  const gases = new Map(
+    environment.runs
+      .filter((run) => run.gasEnv != null)
+      .map((run) => [run.gasEnv, run]),
+  );
   for (const [id, value] of [
     ['gas_copper_enr-gas_inert', 1],
     ['gas_xiranite_enr-gas_inert', 1],
@@ -105,13 +110,20 @@ test('environment requirements and producer classifications survive publication 
     assert.equal(run.consumptionPerMinute, 6, id);
   }
   assert.equal(recipes.get('xiranite_powder-carbon_enr').gasEnv, undefined);
-  const forge = environment.runs.find((run) => run.machineId === 'magic_spawner_2');
+  const forge = environment.runs.find(
+    (run) => run.machineId === 'magic_spawner_2',
+  );
   assert.equal(forge.gasItemId, 'gas_xiranite');
   assert.equal(forge.consumptionPerMinute, 6);
-  for (const recipe of data.recipes.filter((recipe) => recipe.flags?.includes('formation'))) {
+  for (const recipe of data.recipes.filter((recipe) =>
+    recipe.flags?.includes('formation'),
+  )) {
     const formation = environment.formations[recipe.producers[0]];
     assert.ok(formation && formation.projections > 0, recipe.id);
-    assert.equal(parseMachine(items.get(recipe.producers[0]).machine).endfieldWikiGroup, '__virtual');
+    assert.equal(
+      parseMachine(items.get(recipe.producers[0]).machine).endfieldWikiGroup,
+      '__virtual',
+    );
     assert.deepEqual(
       parseMachine(items.get(recipe.producers[0]).machine).size,
       [1, 1],
@@ -119,8 +131,14 @@ test('environment requirements and producer classifications survive publication 
     );
   }
   assert.equal(environment.formations.formation_magic_heng_2.projections, 4);
-  assert.equal(parseMachine(items.get('phase_trans_1').machine).endfieldWikiGroup, 'wiki_group_building_assemble');
-  assert.equal(parseMachine(items.get('grinder_1').machine).endfieldWikiGroup, 'wiki_group_building_basic');
+  assert.equal(
+    parseMachine(items.get('phase_trans_1').machine).endfieldWikiGroup,
+    'wiki_group_building_assemble',
+  );
+  assert.equal(
+    parseMachine(items.get('grinder_1').machine).endfieldWikiGroup,
+    'wiki_group_building_basic',
+  );
   for (const id of ['vaporizer_1', 'magic_spawner_2'])
     assert.equal(items.get(id).machine.type, undefined);
 });
@@ -142,7 +160,10 @@ test('pipe-dependent production is restricted to Wuling', () => {
   assert.ok(restricted.some((recipe) => recipe.id === '__miner_water'));
   for (const recipe of restricted) {
     assert.ok(Array.isArray(recipe.locations), recipe.id);
-    assert.ok(recipe.locations.every((id) => id === 'jinlong'), recipe.id);
+    assert.ok(
+      recipe.locations.every((id) => id === 'jinlong'),
+      recipe.id,
+    );
   }
   for (const item of transfer.items)
     assert.ok(!fluids.has(item.itemId), item.itemId);

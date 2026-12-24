@@ -2,6 +2,11 @@
   "flowSettings": {
     "simplify": "フロー図を簡略化",
     "simplifyTooltip": "中間工程と内部の循環を生産ラインごとにまとめます。投入と返却は分けて表示し、最終製品、指定した設備、余剰、倉庫との入出庫を残します。",
+    "routing": "接続線の表示方法",
+    "localInputs": "入力を近くに表示",
+    "localInputsTooltip": "領域をまたぐ長い線を省略します。ノードにカーソルを合わせると経路全体を表示します。",
+    "sharedTrunk": "幹線から分岐",
+    "sharedTrunkTooltip": "供給元とアイテムが同じ経路を1本の線にまとめ、そこから各工程に分岐させます。",
     "internalRate": "うちグループ内で {{ rate }} 消費",
     "simplifiedNode": "まとめた工程",
     "expandGroup": "中間工程を展開",

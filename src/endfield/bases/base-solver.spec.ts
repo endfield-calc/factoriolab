@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { loadModule } from 'glpk-ts';
+import { loadModule, Model } from 'glpk-ts';
 
 import rawData from '/public/data/aef/data.json';
 import rawHash from '/public/data/aef/hash.json';
@@ -1711,6 +1711,53 @@ describe('joint base solver', () => {
     const unbounded = solve({ bases, region: enough });
     expect(unbounded.resultType).toBe('failed');
     expect(unbounded.simplexStatus).toBe('unbounded');
+  });
+
+  it('reports a checked warehouse plan as feasible only if one was found before timeout', () => {
+    const mine = recipe('iron_ore', {}, { iron_ore: 1 });
+    const fast = recipe('fast', { iron_ore: 1 }, { part: 2 });
+    const slow = recipe('slow', { iron_ore: 1 }, { part: 1 });
+    const environment: EnvironmentModelContext = {
+      runs: { gas: recipe('gas', {}, {}) },
+      overrides: {},
+      fieldCapacity: 25,
+      demand: (entry) => (entry.id === fast.id ? { runId: 'gas' } : undefined),
+    };
+    const a = {
+      ...base('A', { part: 1 }),
+      objectives: objectives([Items, Maximize, 'part', 1]),
+      environmentOverrides: { gas: rational.one },
+    };
+    // Let GLPK solve the relaxation and the device-off route before interrupting the other branch.
+    const simplex = Model.prototype.simplex;
+    spyOn(Model.prototype, 'simplex').and.callFake(function (
+      this: Model,
+      options,
+    ) {
+      if (
+        this.constrs.some(
+          (row) => row.name === 'environment-manual-gas' && row.lb === 1,
+        )
+      )
+        return 'time_limit';
+      return simplex.call(this, options);
+    });
+    const plan = (recipes: AdjustedRecipe[]): BasePlanResult =>
+      solve({
+        bases: [a],
+        region: {
+          ...resource(region([mine, fast, ...recipes]), 'iron_ore', mine, 2),
+          environment,
+        },
+      });
+    const feasible = plan([slow]);
+    expect(feasible.returnCode).toBe('time_limit');
+    expect(feasible.resultType).toBe('solved');
+    expect(feasible.simplexStatus).toBe('feasible');
+    close(feasible.bases['A'].warehouse.output['part'], 2);
+    const unresolved = plan([]);
+    expect(unresolved.returnCode).toBe('time_limit');
+    expect(unresolved.resultType).toBe('failed');
   });
 
   it('uses a manual environment override for a small positive target', () => {

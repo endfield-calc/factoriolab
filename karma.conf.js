@@ -12,7 +12,7 @@ export default function (config) {
     frameworks: ['jasmine'],
     plugins: [jasmine, chrome, html, coverage, junit],
     client: {
-      jasmine: {},
+      jasmine: { random: false },
     },
     jasmineHtmlReporter: {
       suppressAll: true, // removes the duplicated traces

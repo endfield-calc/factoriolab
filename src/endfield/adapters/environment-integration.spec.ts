@@ -12,10 +12,7 @@ import rawTransfer from '/public/data/aef/transfer.json';
 import { ModData } from '~/data/schema/mod-data';
 import { endfieldAdjustmentProvider } from '~/endfield/adapters/calculation-extension';
 import { BasePlanStore } from '~/endfield/bases/base-plan';
-import {
-  DRAFT_WORKER,
-  type runDraftJob,
-} from '~/endfield/bases/base-worker-client';
+import { DRAFT_WORKER, runDraftJob } from '~/endfield/bases/base-worker-client';
 import { ovenId } from '~/endfield/domain/model';
 import { EndfieldTransferData } from '~/endfield/domain/transfer';
 import { EndfieldStore } from '~/endfield/state/endfield-store';
@@ -130,6 +127,32 @@ describe('Endfield environment integration', () => {
       TestBed.inject(BasePlanStore).apply({ mode: 'bases' });
       TestBed.tick();
       expect(jobs[3].signal.aborted).toBeTrue();
+    } finally {
+      injector.destroy();
+    }
+  });
+
+  it('restores exact gas rates from the replacement draft worker after an array edit', async () => {
+    const injector = createEnvironmentInjector(
+      [ObjectivesStore, { provide: DRAFT_WORKER, useValue: runDraftJob }],
+      TestBed.inject(EnvironmentInjector),
+    );
+    try {
+      objectives = injector.get(ObjectivesStore);
+      settings.apply({ locationIds: new Set(['jinlong']) });
+      target(formation, 25);
+      TestBed.tick();
+      expect(objectives.calculating()).toBeTrue();
+      target(formation, 51);
+      TestBed.tick();
+      await TestBed.inject(ApplicationRef).whenStable();
+      const result = objectives.matrixResult();
+      expect(result.resultType).toBe('solved');
+      expect(result.environmentRuns?.[forge]).toEqual(rational(8));
+      const step = result.steps.find((entry) => entry.recipeId === forge)!;
+      expect(step.recipe!.output['gas_xiranite'].mul(step.machines!)).toEqual(
+        rational(-4, 5),
+      );
     } finally {
       injector.destroy();
     }

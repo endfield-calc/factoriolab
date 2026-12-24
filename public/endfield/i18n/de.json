@@ -1,4 +1,11 @@
 {
+  "flowSettings": {
+    "routing": "Linienführung",
+    "localInputs": "Lokale Eingänge",
+    "localInputsTooltip": "Lange Verbindungen zwischen Bereichen ausblenden. Beim Überfahren mit der Maus wird der gesamte Verlauf angezeigt.",
+    "sharedTrunk": "Hauptleitung",
+    "sharedTrunkTooltip": "Ströme desselben Materials aus derselben Quelle teilen sich bis zur Verzweigung eine Leitung."
+  },
   "preferences": {
     "showBackgroundArt": "Hintergrundbild anzeigen"
   },

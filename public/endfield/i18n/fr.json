@@ -1,4 +1,11 @@
 {
+  "flowSettings": {
+    "routing": "Tracé des liaisons",
+    "localInputs": "Entrées locales",
+    "localInputsTooltip": "Masque les longues liaisons entre zones. Survolez un nœud pour voir le trajet complet.",
+    "sharedTrunk": "Tronc commun",
+    "sharedTrunkTooltip": "Les flux d’un même matériau issu de la même source partagent une ligne avant de se séparer."
+  },
   "preferences": {
     "showBackgroundArt": "Afficher l’image d’arrière-plan"
   },

@@ -3,6 +3,7 @@
 .tmp/
 dist/
 public/data/*/data.json
+public/data/aef/gypsosia.json
 public/data/*/hash.json
 public/data/*/transfer.json
 public/data/*/i18n/**.json

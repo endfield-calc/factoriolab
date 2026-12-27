@@ -1,0 +1,79 @@
+.truck b::before {
+  display: inline-block;
+  margin-right: 0.35rem;
+  border-radius: 50%;
+  background: var(--paint, var(--border));
+  width: 0.6rem;
+  height: 0.6rem;
+  content: '';
+}
+
+[data-color='green'] {
+  --paint: #62c69a;
+}
+
+[data-color='yellow'] {
+  --paint: #e5bd4d;
+}
+
+[data-color='red'] {
+  --paint: #ed7069;
+}
+
+[data-color='purple'] {
+  --paint: #b599f0;
+}
+
+[data-color='blue'] {
+  --paint: #6fafff;
+}
+
+.compartments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.14rem;
+  align-self: end;
+}
+
+.compartments button {
+  border: 1px solid var(--color-gray-500);
+  padding: 0;
+  width: 1.58rem;
+  min-height: 2.25rem;
+  color: var(--color-gray-300);
+  font-size: 0.78rem;
+}
+
+.compartments .filled {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent);
+}
+
+.compartments [aria-pressed='true'],
+.compartments button:hover {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--color-gray-950);
+}
+
+.forecast {
+  margin-top: 0.8rem;
+  border-top: 1px solid var(--border);
+  padding: 0.8rem 0;
+}
+
+.comparison {
+  margin: 0.35rem 0 1rem;
+}
+
+@media (width <= 780px) {
+  .compartments {
+    width: 100%;
+  }
+
+  .compartments button {
+    flex: 1 0 1.5rem;
+    min-height: 2.5rem;
+  }
+}

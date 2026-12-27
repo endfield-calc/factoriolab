@@ -1,5 +1,9 @@
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, Params } from '@angular/router';
+import {
+  ActivatedRoute,
+  ActivatedRouteSnapshot,
+  Params,
+} from '@angular/router';
 import { Subject } from 'rxjs';
 
 import { Confirm } from '~/components/confirm/confirm';
@@ -366,6 +370,23 @@ describe('RouterSync', () => {
   });
 
   describe('updateUrl', () => {
+    it('leaves a standalone plan and the previous workspace URL alone', async () => {
+      spyOnProperty(
+        service['router'].routerState.snapshot.root,
+        'firstChild',
+      ).and.returnValue(
+        jasmine.createSpyObj<ActivatedRouteSnapshot>('route', [], {
+          data: { ownsPlanUrl: true },
+        }),
+      );
+      spyOn(service, 'getHash').and.resolveTo({ z: 'z' });
+      const navigate = spyOn(service['router'], 'navigate').and.resolveTo(true);
+      service.stored.set('/aef/list?o=iron_cmpt*5&v=12');
+      await service.updateUrl(mockZipData());
+      expect(navigate).not.toHaveBeenCalled();
+      expect(service.stored()).toBe('/aef/list?o=iron_cmpt*5&v=12');
+    });
+
     it('should update url with products', async () => {
       spyOn(service, 'zipState').and.returnValue(mockZipData());
       spyOn(service, 'getHash').and.returnValue(Promise.resolve({ z: 'z' }));

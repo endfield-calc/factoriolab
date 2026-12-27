@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
+import { promisify } from 'node:util';
 
 import { build } from 'esbuild';
 import sharp from 'sharp';
@@ -18,8 +28,13 @@ const entities = ['categories', 'items', 'recipes', 'locations'];
 // dependencies, so this test uses the same hash rules as update-hash.ts.
 const built = await build({
   stdin: {
-    contents:
-      'export { emptyModHash, updateHash } from "./src/utils/hash"; export { rational } from "./src/rational/rational"; export { parseMachine } from "./src/data/schema/machine"; export { parseRecipe } from "./src/data/schema/recipe";',
+    contents: `
+      export { emptyModHash, updateHash } from "./src/utils/hash";
+      export { rational } from "./src/rational/rational";
+      export { parseMachine } from "./src/data/schema/machine";
+      export { parseRecipe } from "./src/data/schema/recipe";
+      export { assertRegion } from "./src/endfield/gypsosia/validate";
+    `,
     resolveDir: root,
     sourcefile: 'endfield-hash-spec.ts',
     loader: 'ts',
@@ -31,10 +46,16 @@ const built = await build({
   write: false,
   logLevel: 'silent',
 });
-const { emptyModHash, updateHash, rational, parseMachine, parseRecipe } =
-  await import(
-    `data:text/javascript;base64,${Buffer.from(built.outputFiles[0].contents).toString('base64')}`
-  );
+const {
+  emptyModHash,
+  updateHash,
+  rational,
+  parseMachine,
+  parseRecipe,
+  assertRegion,
+} = await import(
+  `data:text/javascript;base64,${Buffer.from(built.outputFiles[0].contents).toString('base64')}`
+);
 
 function assertAmount(value, name, strictlyPositive = false) {
   assert.ok(
@@ -230,6 +251,163 @@ test('atlas decodes and every 64-pixel icon lies within it', async () => {
       icon.id,
     );
   }
+});
+
+test('Gypsosia ships its own validated recipes, vehicle presets and icon atlas', async () => {
+  const region = await json('public/data/aef/gypsosia.json');
+  assertRegion(region);
+  assert.equal(region.items.length, 19);
+  assert.equal(region.recipes.length, 17);
+  assert.equal(region.items.filter((i) => i.freight).length, 16);
+  assert.ok(region.presets.some((p) => p.plan.routes.length === 5));
+  const atlas = sharp(await readFile('public/data/aef/gypsosia.webp'));
+  const { format, width, height } = await atlas.metadata();
+  assert.equal(format, 'webp');
+  assert.deepEqual([width, height], [32 * 64, 64]);
+  for (const entry of [...region.items, ...region.machines, region.housing]) {
+    const pixels = await atlas
+      .clone()
+      .extract({ left: entry.icon * 64, top: 0, width: 64, height: 64 })
+      .flatten()
+      .greyscale()
+      .raw()
+      .toBuffer();
+    assert.ok(
+      pixels.some((p) => p !== pixels[0]),
+      `blank icon: ${entry.name.en}`,
+    );
+  }
+});
+
+test('Gypsosia keeps the seven additional recordings, uncertainties and corrected production chain', async () => {
+  const region = await json('public/data/aef/gypsosia.json');
+  assert.equal(region.schemaVersion, 2);
+  const ids = ['V45', 'V46', 'V47', 'V48', 'V49', 'V50', 'V51'];
+  const extra = region.readings.filter((frame) =>
+    ids.includes(frame.source.split(' ')[0]),
+  );
+  assert.equal(extra.length, 42);
+  assert.equal(extra.filter((f) => f.researchSpeed).length, 8);
+  assert.equal(extra.find((f) => f.source === 'V46 03:42.70').researchSpeed, 2);
+  assert.equal(
+    extra.find((f) => f.source === 'V46 03:52').researchSpeed,
+    undefined,
+  );
+  assert.equal(extra.find((f) => f.source === 'V49 02:57').researchSpeed, 3);
+  assert.deepEqual(
+    new Set(extra.map((frame) => frame.source.split(' ')[0])),
+    new Set(ids),
+  );
+  const mine = extra.find((f) => f.source === 'V51 04:17.70');
+  assert.equal(mine.shortage.songseeker, 2);
+  assert.equal(mine.products.partial, true);
+  assert.deepEqual(mine.products.net, { attar: -48, robe: -54, salve: -60 });
+  assert.equal(extra.find((f) => f.source === 'V46 03:52').balance, null);
+  assert.equal(
+    extra.find((f) => f.source === 'V51 07:52.15').population.songseeker,
+    null,
+  );
+  assert.equal(region.sites.flatMap((site) => site.plots ?? []).length, 6);
+  const recipe = Object.fromEntries(region.recipes.map((r) => [r.item, r]));
+  assert.equal(recipe.harmonium.jobs, 2);
+  assert.deepEqual(recipe.crystal.inputs, { harmonium: 1 });
+  assert.deepEqual(recipe.gold.inputs, { crystal: 1 });
+  assert.deepEqual([recipe.crystal.seconds, recipe.gold.seconds], [5, 10]);
+  assert.deepEqual(
+    region.researchCycles.map((r) => r.seconds),
+    [120, 10],
+  );
+  assert.equal(recipe.component.jobs, 0);
+  assert.deepEqual(
+    region.housing.levels.map((h) => [h.cap, h.step]),
+    [
+      [5, 5],
+      [15, 5],
+      [20, 4],
+    ],
+  );
+  assert.deepEqual(region.housing.levels.at(-1).estimates, ['wine']);
+  assert.deepEqual(
+    region.presets.find((p) => p.id === 'partialHome').plan.sites.pillars
+      .supply,
+    { attar: 6, robe: 6 },
+  );
+});
+
+test('standalone and combined imports validate both packages before writing', async (t) => {
+  const parent = path.join(root, '.tmp', 'endfield-imports');
+  await mkdir(parent, { recursive: true });
+  const fixture = await mkdtemp(path.join(parent, 'aef-'));
+  t.after(() => rm(fixture, { recursive: true, force: true }));
+  const input = path.join(fixture, 'source');
+  const output = path.join(fixture, 'public/data/aef');
+  await mkdir(path.join(output, 'i18n'), { recursive: true });
+  await mkdir(path.join(input, 'i18n'), { recursive: true });
+  const bundle = await build({
+    entryPoints: ['scripts/endfield/import-data.ts'],
+    bundle: true,
+    write: false,
+    platform: 'node',
+    format: 'esm',
+    external: ['sharp'],
+    tsconfig: 'tsconfig.json',
+  });
+  const entry = path.join(fixture, 'import.mjs');
+  await writeFile(entry, bundle.outputFiles[0].contents);
+  const run = () =>
+    promisify(execFile)(process.execPath, [entry, input], { cwd: fixture });
+  const add = (file) =>
+    copyFile(path.join(root, 'public/data/aef', file), path.join(input, file));
+  const contents = (file) => readFile(path.join(output, file));
+  const catalog = 'gypsosia.json';
+  const atlas = 'gypsosia.webp';
+  await assert.rejects(run, /No Endfield assets/);
+  await add(catalog);
+  await assert.rejects(run, /gypsosia.webp/);
+  await assert.rejects(contents(catalog), { code: 'ENOENT' });
+  await add(atlas);
+  await run();
+  assert.deepEqual(
+    await contents(catalog),
+    await readFile('public/data/aef/' + catalog),
+  );
+  assert.deepEqual(
+    await contents(atlas),
+    await readFile('public/data/aef/' + atlas),
+  );
+  await assert.rejects(contents('hash.json'), { code: 'ENOENT' });
+
+  const legacy = [
+    'data.json',
+    'transfer.json',
+    'icons.webp',
+    'i18n/zh.json',
+    'i18n/ja.json',
+    'i18n/ru.json',
+  ];
+  await Promise.all(legacy.map(add));
+  await copyFile('public/data/aef/hash.json', path.join(output, 'hash.json'));
+  await writeFile(path.join(input, atlas), Buffer.from('corrupt'));
+  await assert.rejects(run);
+  await assert.rejects(contents('data.json'), { code: 'ENOENT' });
+  assert.deepEqual(
+    await contents(atlas),
+    await readFile('public/data/aef/' + atlas),
+  );
+  await add(atlas);
+  await run();
+  for (const file of [...legacy, 'hash.json'])
+    assert.deepEqual(
+      await contents(file),
+      await readFile('public/data/aef/' + file),
+      file,
+    );
+
+  await rm(path.join(input, catalog));
+  await rm(path.join(input, atlas));
+  await writeFile(path.join(output, catalog), 'unchanged');
+  await run();
+  assert.equal((await contents(catalog)).toString(), 'unchanged');
 });
 
 test('entity translations reference current entities', async () => {

@@ -15,6 +15,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import {
   faGrip,
   faPause,
@@ -61,6 +62,7 @@ import type { BasePlanRegion } from './base-solver';
     CdkDropList,
     Checkbox,
     FormsModule,
+    RouterLink,
     FormField,
     InputNumber,
     Select,

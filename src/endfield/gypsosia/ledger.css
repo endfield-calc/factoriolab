@@ -1,0 +1,167 @@
+.scroll {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: right;
+  font-size: 0.9rem;
+}
+
+td,
+th {
+  border-bottom: 1px solid var(--border);
+  padding: 0.36rem 0.55rem;
+  white-space: nowrap;
+}
+
+th {
+  background: var(--paper);
+  color: var(--color-gray-300);
+  font-weight: 500;
+}
+
+td:first-child,
+th:first-child {
+  text-align: start;
+}
+
+td small,
+.product small {
+  display: block;
+}
+
+tr:hover td {
+  background: var(--paper);
+}
+
+.loss {
+  background: color-mix(in srgb, var(--color-complement-400) 8%, transparent);
+}
+
+.stoppage {
+  margin-top: 0.18rem;
+  font-size: 0.8rem;
+}
+
+.stoppage summary {
+  min-height: 1.4rem;
+  line-height: 1.4rem;
+}
+
+.readings th {
+  white-space: normal;
+}
+
+.readings tbody tr:first-child {
+  background: var(--paper);
+}
+
+@media (width <= 780px) {
+  .ledger,
+  tbody {
+    display: block;
+  }
+
+  thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.6rem;
+    align-items: start;
+    border-top: 1px solid var(--border);
+    padding: 0.65rem;
+  }
+
+  td {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    align-items: start;
+    border: 0;
+    padding: 0;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  tr:hover td {
+    background: none;
+  }
+
+  td[data-label]::before {
+    color: var(--color-gray-300);
+    font-size: 0.78rem;
+    content: attr(data-label);
+  }
+
+  .cell-product,
+  .cell-site {
+    grid-column: 1/-1;
+  }
+
+  .cell-product button {
+    padding: 0;
+  }
+
+  .cell-product small {
+    display: inline;
+    margin-inline-start: 0.5rem;
+  }
+
+  .cell-interregional {
+    grid-column: span 2;
+    align-self: end;
+    font-size: 0.78rem;
+  }
+
+  .production .cell-staff {
+    grid-row: 3;
+    grid-column: 1;
+  }
+
+  .production .cell-use {
+    flex-flow: row wrap;
+    grid-column: 1 / -1;
+    gap: 0.35rem;
+    align-items: center;
+  }
+
+  .cell-use .field {
+    gap: 0.2rem;
+  }
+
+  .cell-use .material {
+    padding: 0;
+    min-height: 1.5rem;
+  }
+
+  .cell-use .field lab-gy-number {
+    width: 3.5rem;
+  }
+
+  .cell-use:has(.field)::before {
+    display: none;
+  }
+
+  .cell-stock {
+    grid-column: 2;
+  }
+
+  .cell-minutes {
+    grid-column: 3;
+  }
+
+  .cell-net {
+    font-weight: bold;
+  }
+}

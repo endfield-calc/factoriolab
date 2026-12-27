@@ -248,8 +248,18 @@ export class RouterSync {
       .subscribe();
   }
 
+  private get ownsPlanUrl(): boolean {
+    return (
+      this.router.routerState.snapshot.root.firstChild?.data['ownsPlanUrl'] ===
+      true
+    );
+  }
+
   async updateUrl(zState: ZipState): Promise<void> {
     const queryParams = await this.getHash(zState);
+    // Preferences may change the dataset after the main workspace has closed.
+    // A standalone planner owns its fragment and its own saved state.
+    if (this.ownsPlanUrl) return;
     await this.router.navigate([], {
       queryParams,
       preserveFragment: true,
@@ -259,7 +269,8 @@ export class RouterSync {
 
     // Cache url state unless on the landing page, check via number of /
     const pathSegments = this.router.url.split('/');
-    if (pathSegments.length > 2) this.stored.set(this.router.url);
+    if (pathSegments.length > 2 && !this.ownsPlanUrl)
+      this.stored.set(this.router.url);
   }
 
   zipState(state: State): ZipState {

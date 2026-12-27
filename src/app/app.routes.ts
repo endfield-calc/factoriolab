@@ -19,6 +19,13 @@ export const routes: Routes = [
     canActivate: [landingGuard],
     children: [],
   },
+  // This page owns its plans. Do not initialize the legacy URL state for shared links.
+  {
+    path: `${DEFAULT_MOD}/gypsosia`,
+    data: { ownsPlanUrl: true },
+    loadComponent: () =>
+      import('~/endfield/gypsosia/gypsosia').then((m) => m.Gypsosia),
+  },
   {
     path: DEFAULT_MOD,
     loadComponent: () => import('./id/id').then((c) => c.Id),

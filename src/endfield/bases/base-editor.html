@@ -13,6 +13,13 @@
       (click)="plan.apply({ mode })"
     ></button>
   }
+  <a
+    labButton
+    text="gy.entry"
+    routerLink="/aef/gypsosia"
+    [queryParams]="{ gpFrom: 'list' }"
+    queryParamsHandling="merge"
+  ></a>
 </div>
 @if (plan.mode() === 'bases') {
   <div class="gap-3 flex flex-wrap items-end">

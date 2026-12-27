@@ -1,0 +1,1635 @@
+@let region = data();
+@let p = plan();
+@let totals = summary();
+@let d = district();
+@let here = current();
+<ng-template #housingPlanner>
+  <p class="note">{{ t('homesHelp') }}</p>
+  <div class="home-types">
+    @for (level of homes(); track level.id) {
+      <section class="home-type">
+        <h3>{{ name(level.name) }}</h3>
+        <div class="row">
+          <span class="field"
+            >{{ t('homes') }}
+            <lab-gy-number
+              [value]="level.count"
+              [label]="name(level.name) + t('homes')"
+              (changed)="setHomes(level.id, $event)"
+            />
+          </span>
+          <small
+            >{{ t('step') }} +{{ level.step }} · {{ t('cap') }}
+            {{ level.cap }}</small
+          >
+        </div>
+        @for (g of level.items; track g.id) {
+          <div class="home-good">
+            <i [style.background-position]="icon(items()[g.id].icon)"></i>
+            <span
+              >{{ item(g.id) }}
+              @if (g.estimated) {
+                ◇
+              }
+            </span>
+            <small>{{ g.rate }} × {{ level.count - g.paused }}</small>
+            <b>{{ number(g.total) }}{{ t('minute') }}</b>
+          </div>
+        }
+        @if (level.count) {
+          <details class="pause">
+            <summary>{{ t('pauseSupply') }}</summary>
+            @for (g of level.items; track g.id) {
+              <span class="field"
+                >{{ item(g.id) }}
+                <lab-gy-number
+                  [label]="name(level.name) + item(g.id) + t('pauseSupply')"
+                  [value]="g.paused"
+                  [max]="level.count"
+                  (changed)="pauseHomes(level.id, g.id, $event)"
+                />
+              </span>
+            }
+          </details>
+        }
+        <a [href]="source(level.source)" target="_blank" rel="noopener"
+          >{{ level.source }} ↗</a
+        >
+      </section>
+    }
+  </div>
+  <div class="row home-supply">
+    <b>{{ t('housingTotal') }}</b>
+    @for (g of residentGoods(); track g.id) {
+      @let b = here.balances[g.id];
+      <span class="material" [class.warn]="b.housing && b.net < 0">
+        <i [style.background-position]="icon(g.icon)"></i> {{ name(g.name) }}
+        {{ homeRate(b) }} / {{ number(b.housing) }}
+      </span>
+    }
+  </div>
+  @if (capacity().echoling || capacity().songseeker) {
+    <div class="places">
+      @for (first of roles; track first) {
+        @if (!samePlaces() || first === 'echoling') {
+          <div class="row place-scenario">
+            <b
+              >{{
+                samePlaces() ? t('possiblePlaces') : t(first + 'First')
+              }}
+              ◇</b
+            >
+            @for (r of roles; track r) {
+              @let n = here.places[first][r];
+              <span [class.warn]="n < capacity()[r]"
+                >{{ t(r) }} {{ n }}/{{ capacity()[r] }}</span
+              >
+            }
+          </div>
+        }
+      }
+      <small>{{ t('placesHelp') }}</small>
+      @if (homeRisk()) {
+        <small class="warn">{{ t('homeRisk') }}</small>
+      }
+    </div>
+  }
+  <div class="row">
+    <button [disabled]="!canFillHomes()" (click)="fillHomes()">
+      {{ t('fillHomes') }} ◇
+    </button>
+    @for (role of roles; track role) {
+      <span [class.warn]="fullPopulation()[role] > 9999"
+        >{{ t(role) }} {{ d.population[role] }} →
+        {{ fullPopulation()[role] }}</span
+      >
+    }
+    <small>{{ t('fillHelp') }}</small>
+  </div>
+</ng-template>
+<ng-template #cyclesPanel>
+  <div class="row cycles">
+    <b>{{ t('labCycle') }} ◇</b>
+    @for (c of region.researchCycles; track c.seconds) {
+      <span class="field">
+        <button
+          [attr.aria-pressed]="lab().seconds === c.seconds"
+          (click)="coefficient('seconds', c.seconds, undefined, lab())"
+        >
+          {{ c.seconds }} {{ t('sec') }}
+        </button>
+        <a [href]="source(c.source)" target="_blank" rel="noopener"
+          >{{ c.source }} ↗</a
+        >
+      </span>
+    }
+    <small>{{ t('cycleHelp') }}</small>
+  </div>
+</ng-template>
+<header class="bar">
+  <a class="back" [routerLink]="back()">‹ {{ t('back') }}</a>
+  <h1>
+    {{ name(region.name) }} <small>2.0 · {{ t('preview') }}</small>
+  </h1>
+  <button class="language" (click)="toggleLanguage()">
+    {{ chinese() ? 'EN' : '中文' }}
+  </button>
+  <div class="tools">
+    <select
+      class="input"
+      [attr.aria-label]="t('preset')"
+      [ngModel]="preset()"
+      (ngModelChange)="example($event)"
+    >
+      <option value="" disabled>{{ t('custom') }}</option>
+      @for (s of region.presets; track s.id) {
+        <option [value]="s.id">{{ name(s.name) }}</option>
+      }
+    </select>
+    @if (preset()) {
+      <button (click)="example(preset())">{{ t('reset') }}</button>
+    }
+    <button (click)="undo()" [disabled]="!previous()">{{ t('undo') }}</button>
+    <button (click)="save()">{{ t('save') }}</button>
+    @if (saved()) {
+      <button (click)="load()">{{ t('load') }}</button>
+    }
+    <button (click)="share()">{{ t('share') }}</button>
+  </div>
+</header>
+<main>
+  <div class="stats">
+    <button (click)="tab('economy')">
+      <i [style.background-position]="icon(items()['dust'].icon)"></i>
+      <span
+        >{{ item('dust') }} ◇<strong
+          >+{{ number(totals.income) }} <small>{{ t('minute') }}</small></strong
+        ></span
+      >
+    </button>
+    <button (click)="tab('economy')">
+      <i [style.background-position]="icon(items()['component'].icon)"></i>
+      <span
+        >{{ item('component') }} ◇<strong
+          >{{ number(totals.gearPerHour) }}
+          <small>{{ t('hour') }}</small></strong
+        >
+        @if (gearTargets()) {
+          <small class="target-note">{{ t('gearNotice') }}</small>
+        }
+      </span>
+    </button>
+    <button (click)="tab('routes')">
+      <span
+        >{{ t('loadedSlots') }} {{ totals.slots }} / {{ totals.capacity }}
+        {{ t('slots')
+        }}<strong
+          >{{ number(totals.freight) }} <small>{{ t('minute') }}</small></strong
+        ></span
+      >
+    </button>
+    <button
+      (click)="tab('warehouse', totals.shortfalls[0]?.site)"
+      [class.warn]="totals.shortfalls.length"
+    >
+      <span
+        >{{ t('regionShort')
+        }}<strong
+          >{{ totals.shortfalls.length }}
+          <small>{{ t('entries') }}</small></strong
+        ></span
+      >
+    </button>
+  </div>
+  <div class="toolbar">
+    <nav>
+      @for (key of panels; track key) {
+        <button [attr.aria-pressed]="panel() === key" (click)="tab(key)">
+          {{ t(key) }}
+        </button>
+      }
+    </nav>
+    <div class="tools">
+      @if (busy()) {
+        <button (click)="cancel()">{{ t('cancel') }}</button>
+      }
+      <button [disabled]="busy()" (click)="solve(false)">
+        {{ t('solve') }}
+      </button>
+      <button class="primary" [disabled]="busy()" (click)="solve(true)">
+        {{ t('optimize') }}
+      </button>
+    </div>
+  </div>
+  <details class="help">
+    <summary>
+      {{ t('help') }}
+      @if (sample(); as s) {
+        · {{ name(s.name) }}
+      }
+    </summary>
+    @if (sample(); as s) {
+      <p>{{ name(s.note) }}</p>
+    }
+    <p>{{ t('rules') }}</p>
+    @if (panel() === 'production') {
+      <p>{{ t('productionHelp') }}</p>
+      <p>{{ t('stoppageHelp') }}</p>
+    }
+  </details>
+  <div role="status" aria-live="polite">
+    @if (busy()) {
+      <p class="message">{{ t('busy') }}</p>
+    } @else if (notice()) {
+      <p class="message">{{ t(notice()) }}</p>
+      @if (comparison().length) {
+        <div class="row comparison">
+          @for (v of comparison(); track v[0]) {
+            <span [class.warn]="v[0] === 'gear' && v[1] > v[2]"
+              >{{ t(v[0]) }} {{ number(v[1]) }} →
+              <b>{{ number(v[2]) }}</b></span
+            >
+          }
+        </div>
+      }
+    }
+  </div>
+  @if (link()) {
+    <input
+      class="input"
+      readonly
+      [attr.aria-label]="t('share')"
+      [value]="link()"
+      #copy
+      (click)="copy.select()"
+    />
+  }
+  @if (totals.shortfalls.length) {
+    <div class="issues">
+      @for (issue of totals.shortfalls; track $index) {
+        <button class="warn" (click)="tab('warehouse', issue.site)">
+          {{ name(locations()[issue.site].name) }} · {{ item(issue.item) }}
+          {{ delta(issue.balance.net) }}
+        </button>
+      }
+    </div>
+    @if (panel() === 'production' || panel() === 'warehouse') {
+      <p class="note">{{ t('limitHelp') }}</p>
+    }
+  }
+  @if (
+    panel() === 'production' || panel() === 'warehouse' || panel() === 'economy'
+  ) {
+    <div class="sites">
+      @for (s of region.sites; track s.id) {
+        @let b = totals.sites[s.id];
+        <button
+          [attr.aria-pressed]="focus() === s.id"
+          (click)="focus.set(s.id)"
+        >
+          <b>{{ name(s.name) }}</b>
+          @for (role of roles; track role) {
+            <span [class.warn]="b.shortage[role]"
+              >{{ t(role) }} {{ b.free[role] }}/{{
+                p.sites[s.id].population[role]
+              }}
+              @if (b.shortage[role]) {
+                · {{ t('fullShort') }} {{ b.shortage[role] }}
+              }
+            </span>
+          }
+          @if (b.overLimit) {
+            <span class="warn">{{ t('exceedsLimit') }} {{ b.overLimit }}</span>
+          }
+          @if (b.disconnected) {
+            <span class="warn"
+              >{{ t('disconnected') }} {{ b.disconnected }}</span
+            >
+          }
+        </button>
+      }
+    </div>
+  }
+  @switch (panel()) {
+    @case ('production') {
+      <details class="staffing" [open]="expanded">
+        <summary>
+          {{ t('workforce') }} · {{ t('jobs') }} {{ here.jobs.echoling }} /
+          {{ here.jobs.songseeker }} · {{ t('research') }}
+          {{ d.researchSpeed * 100 }}%
+        </summary>
+        <div class="workforce">
+          @for (role of roles; track role) {
+            <div>
+              <span class="field"
+                >{{ t(role) }} · {{ t('total') }}
+                <lab-gy-number
+                  [label]="t(role) + t('total')"
+                  [value]="d.population[role]"
+                  (changed)="setLocal('population', role, $event)"
+              /></span>
+              <span class="field"
+                >{{ t('reserved') }}
+                <lab-gy-number
+                  [label]="t(role) + t('reserved')"
+                  [value]="d.reserved[role]"
+                  (changed)="setLocal('reserved', role, $event)"
+              /></span>
+              <span [class.warn]="here.shortage[role]"
+                >{{ t('jobs') }} {{ here.jobs[role] }}</span
+              >
+            </div>
+          }
+          <label
+            >{{ t('research') }}
+            <select
+              class="input"
+              [ngModel]="d.researchSpeed"
+              (ngModelChange)="setSpeed($event)"
+            >
+              @for (n of region.researchSpeeds; track n) {
+                <option [ngValue]="n">{{ n * 100 }}%</option>
+              }
+            </select></label
+          >
+        </div>
+        <ng-container [ngTemplateOutlet]="cyclesPanel" />
+      </details>
+      <details class="staffing homes">
+        <summary>
+          {{ name(region.housing.name) }} · {{ t('enabledCapacity') }}
+          @for (role of roles; track role) {
+            {{ t(role) }} {{ capacity()[role] }}
+          }
+        </summary>
+        <ng-container [ngTemplateOutlet]="housingPlanner" />
+      </details>
+      <details class="staffing limits">
+        <summary [class.warn]="here.overLimit">
+          {{ t('limits') }} ◇
+          @for (l of limits(); track l.id) {
+            @if (l.limit !== undefined) {
+              · {{ name(machines()[l.id].name) }} {{ l.count }}/{{ l.limit }}
+            }
+          }
+        </summary>
+        <p class="note">{{ t('limitsHelp') }}</p>
+        @for (l of limits(); track l.id) {
+          @let facility = machines()[l.id];
+          <div class="limit-group">
+            <div class="row">
+              <i [style.background-position]="icon(facility.icon)"></i>
+              <b [class.warn]="l.limit !== undefined && l.count > l.limit"
+                >{{ name(facility.name) }} × {{ l.count }}</b
+              >
+              @if (l.limit !== undefined) {
+                <span class="field"
+                  >{{ t('maxCount') }}
+                  <lab-gy-number
+                    [label]="name(facility.name) + t('maxCount')"
+                    [value]="l.limit"
+                    (changed)="setLimit(l.id, $event)"
+                  />
+                </span>
+                <button (click)="setLimit(l.id)">{{ t('unlimit') }}</button>
+              } @else {
+                <button (click)="setLimit(l.id, l.initial)">
+                  {{ t('setLimit') }} {{ l.initial }}
+                </button>
+              }
+              @if (l.proposal) {
+                <small>{{ t('seenLimit') }} {{ l.proposal }}</small>
+              }
+            </div>
+            @for (plot of l.plots; track $index) {
+              <div class="plot">
+                <span>{{ t('plot') }} {{ $index + 1 }}</span>
+                <span>{{ t('area') }} {{ plot.used }}/{{ plot.area }}</span>
+                <span>{{ t('maxCount') }} {{ plot.limit }}</span>
+                <span>
+                  @for (entry of entries(plot.counts); track entry[0]) {
+                    {{ item(entry[0]) }} × {{ entry[1] }}
+                  } @empty {
+                    {{ t('idle') }}
+                  }
+                </span>
+                <a [href]="source(plot.source)" target="_blank" rel="noopener"
+                  >{{ plot.source }} ↗</a
+                >
+              </div>
+            }
+          </div>
+        }
+      </details>
+      <details class="staffing empty-hosts">
+        <summary>
+          {{ t('emptyHosts') }} ◇
+          @for (id of hosts(); track id) {
+            @if (d.emptyHosts?.[id]; as n) {
+              · {{ name(machines()[id].name) }} × {{ n }}
+            }
+          }
+        </summary>
+        <div class="row">
+          @for (id of hosts(); track id) {
+            <span class="field">
+              <i [style.background-position]="icon(machines()[id].icon)"></i>
+              {{ name(machines()[id].name) }}
+              <lab-gy-number
+                [label]="name(machines()[id].name) + t('emptyHosts')"
+                [value]="d.emptyHosts?.[id] ?? 0"
+                (changed)="emptyHost(id, $event)"
+              />
+            </span>
+          }
+          <small>{{ t('emptyHelp') }}</small>
+        </div>
+      </details>
+      @if (here.disconnected) {
+        <p class="warn">
+          {{ t('needsHost') }}
+          @for (id of attached(); track $index) {
+            {{ name(machines()[id].name) }}
+          }
+        </p>
+      }
+      <div class="scroll">
+        <table class="ledger production">
+          <thead>
+            <tr>
+              @for (
+                k of [
+                  'product',
+                  'manual',
+                  'count',
+                  'staff',
+                  'vacancies',
+                  'made',
+                  'net',
+                  'use',
+                ];
+                track k
+              ) {
+                <th>{{ t(k) }}</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (f of rows(); track f.item) {
+              @let line = here.lines[f.item]; @let i = items()[f.item];
+              @let b = here.balances[f.item];
+              @let title = item(f.item);
+              <tr [class.loss]="b.net < 0" [attr.data-item]="f.item">
+                <td class="cell-product">
+                  <button class="product" (click)="inspect(f.item)">
+                    <i [style.background-position]="icon(i.icon)"></i>
+                    <span
+                      >{{ title }}
+                      {{
+                        p.changes[f.item] ? '*' : f.estimates.length ? '◇' : ''
+                      }}<small>{{
+                        name(machines()[f.machine].name)
+                      }}</small></span
+                    >
+                  </button>
+                </td>
+                <td class="cell-demand" [attr.data-label]="t('manual')">
+                  <lab-gy-number
+                    [decimal]="true"
+                    [max]="1000000"
+                    [label]="title + t('manual')"
+                    [value]="d.demand[f.item] || 0"
+                    (changed)="setLocal('demand', f.item, $event)"
+                  />
+                  @if (b.housing) {
+                    <small
+                      >{{ t('homeDemand') }} +{{ number(b.housing) }}</small
+                    >
+                    <b>{{ t('demand') }} {{ number(b.demand) }}</b>
+                  }
+                  @if (b.demandLimit !== undefined) {
+                    <small class="warn"
+                      >{{ t('demandLimit') }} ≤
+                      {{ upper(b.demandLimit) }}</small
+                    >
+                  }
+                </td>
+                @if (canMake(f)) {
+                  <td class="cell-count" [attr.data-label]="t('count')">
+                    <lab-gy-number
+                      [label]="title + t('count')"
+                      [value]="line.count"
+                      (changed)="setLocal('machines', f.item, $event)"
+                    />
+                    @if (line.count) {
+                      @let stopped = d.idle?.[f.item] ?? 0;
+                      <details class="stoppage">
+                        <summary
+                          [class.warn]="stopped > 0"
+                          [title]="t('stoppageHelp')"
+                        >
+                          {{ t('stopped') }} {{ stopped }}
+                        </summary>
+                        <lab-gy-number
+                          [label]="title + t('stopped')"
+                          [max]="line.count"
+                          [value]="stopped"
+                          (changed)="idleMachines(f.item, $event)"
+                        />
+                        @if (stopped > line.idle) {
+                          <small>{{ t('counted') }} {{ line.idle }}</small>
+                        }
+                      </details>
+                    }
+                  </td>
+                  <td
+                    class="cell-staff"
+                    [attr.data-label]="t('staff')"
+                    [class.warn]="line.staff < line.jobs"
+                  >
+                    @if (f.jobs) {
+                      {{ line.staff }} / {{ line.jobs
+                      }}<small>{{ t(f.role) }}</small>
+                    } @else {
+                      <small>{{ t('noJobs') }} ◇</small>
+                    }
+                    @if (line.disconnected) {
+                      <small class="warn"
+                        >{{ t('disconnected') }} {{ line.disconnected }}</small
+                      >
+                    }
+                  </td>
+                  <td class="cell-vacancies" [attr.data-label]="t('vacancies')">
+                    @if (line.jobs) {
+                      <lab-gy-number
+                        [label]="title + t('vacancies')"
+                        [max]="line.jobs"
+                        [value]="d.vacancies[f.item] || 0"
+                        (changed)="setLocal('vacancies', f.item, $event)"
+                      />
+                    } @else {
+                      —
+                    }
+                  </td>
+                  <td class="cell-made" [attr.data-label]="t('made')">
+                    {{ number(line.output) }}
+                    @if (b.productionLimit !== undefined) {
+                      <small class="warn"
+                        >{{ t('productionLimit') }} ≤
+                        {{ upper(b.productionLimit) }}</small
+                      >
+                    }
+                    @if (line.output !== line.full) {
+                      <small>{{ t('full') }} {{ number(line.full) }}</small>
+                    }
+                    @if (f.research) {
+                      <small
+                        >{{ number(line.output * 60) }}{{ t('hour') }}</small
+                      >
+                    }
+                  </td>
+                } @else {
+                  <td class="cell-interregional" colspan="4">
+                    <button (click)="tab('routes')">
+                      {{ t('importOnly') }} →
+                    </button>
+                  </td>
+                }
+                <td
+                  class="cell-net"
+                  [attr.data-label]="t('net')"
+                  [class.warn]="b.net < 0"
+                  [class.gain]="b.net > 0"
+                >
+                  {{ delta(b.net) }}
+                  @if (b.theoreticalNet !== b.net) {
+                    <small>{{ t('full') }} {{ delta(b.theoreticalNet) }}</small>
+                  }
+                  @if (b.exposed) {
+                    <small class="warn">{{ t('risk') }}</small>
+                  }
+                </td>
+                <td class="cell-use" [attr.data-label]="t('use')">
+                  @for (input of entries(f.inputs); track input[0]) {
+                    <button
+                      class="material"
+                      (click)="inspect(input[0])"
+                      [title]="item(input[0])"
+                      [attr.aria-label]="item(input[0])"
+                    >
+                      <i
+                        [style.background-position]="
+                          icon(items()[input[0]].icon)
+                        "
+                      ></i
+                      >{{ number((line.output * input[1]) / f.quantity) }}
+                    </button>
+                  } @empty {
+                    @if (i.kind === 'raw' && canMake(f)) {
+                      <span class="field"
+                        >{{ t('plot') }}
+                        <lab-gy-number
+                          [min]="1"
+                          [max]="100"
+                          [value]="d.plotEfficiency?.[f.item] ?? 100"
+                          [label]="title + t('plot')"
+                          (changed)="efficiency(f.item, $event)"
+                        />%</span
+                      >
+                    } @else {
+                      —
+                    }
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <div class="note">{{ t('efficiencyHelp') }}</div>
+    }
+    @case ('warehouse') {
+      <p class="note">{{ t('warehouseHelp') }}</p>
+      <div class="scroll">
+        <table class="ledger warehouse">
+          <thead>
+            <tr>
+              @for (
+                k of [
+                  'product',
+                  'supply',
+                  'made',
+                  'used',
+                  'demand',
+                  'in',
+                  'out',
+                  'net',
+                  'stock',
+                  'minutes',
+                ];
+                track k
+              ) {
+                <th>{{ t(k) }}</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (f of rows(); track f.item) {
+              @let b = here.balances[f.item];
+              <tr [class.loss]="b.net < 0" [attr.data-item]="f.item">
+                <td class="cell-product">
+                  <button class="product" (click)="inspect(f.item)">
+                    <i
+                      [style.background-position]="icon(items()[f.item].icon)"
+                    ></i
+                    >{{ item(f.item) }}
+                  </button>
+                </td>
+                <td class="cell-supply" [attr.data-label]="t('supply')">
+                  <lab-gy-number
+                    [decimal]="true"
+                    [max]="1000000"
+                    [label]="item(f.item) + t('supply')"
+                    [value]="b.supply"
+                    (changed)="setLocal('supply', f.item, $event)"
+                  />
+                </td>
+                <td class="cell-made" [attr.data-label]="t('made')">
+                  {{ number(b.made) }}
+                  @if (b.productionLimit !== undefined) {
+                    <small class="warn"
+                      >{{ t('productionLimit') }} ≤
+                      {{ upper(b.productionLimit) }}</small
+                    >
+                  }
+                </td>
+                <td class="cell-used" [attr.data-label]="t('used')">
+                  {{ number(b.used) }}
+                </td>
+                <td class="cell-demand" [attr.data-label]="t('demand')">
+                  {{ number(b.demand) }}
+                  @if (b.housing) {
+                    <small>{{ t('ofHomes') }} {{ number(b.housing) }}</small>
+                  }
+                  @if (b.demandLimit !== undefined) {
+                    <small class="warn"
+                      >{{ t('demandLimit') }} ≤
+                      {{ upper(b.demandLimit) }}</small
+                    >
+                  }
+                </td>
+                <td class="cell-in" [attr.data-label]="t('in')">
+                  {{ number(b.received) }}
+                </td>
+                <td class="cell-out" [attr.data-label]="t('out')">
+                  {{ number(b.sent) }}
+                </td>
+                <td
+                  class="cell-net"
+                  [attr.data-label]="t('net')"
+                  [class.warn]="b.net < 0"
+                  [class.gain]="b.net > 0"
+                >
+                  {{ delta(b.net) }}
+                  @if (b.theoreticalNet !== b.net) {
+                    <small>{{ t('full') }} {{ delta(b.theoreticalNet) }}</small>
+                  }
+                  @if (b.exposed) {
+                    <small class="warn">{{ t('risk') }}</small>
+                  }
+                </td>
+                <td class="cell-stock" [attr.data-label]="t('stock')">
+                  <lab-gy-number
+                    class="stock"
+                    [max]="1000000000"
+                    [label]="item(f.item) + t('stock')"
+                    [value]="d.stock[f.item] || 0"
+                    (changed)="setLocal('stock', f.item, $event)"
+                  />
+                </td>
+                <td class="cell-minutes" [attr.data-label]="t('minutes')">
+                  {{ b.minutes === undefined ? '—' : number(b.minutes) }}
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+    @case ('routes') {
+      <div class="heading">
+        <h2>
+          {{ t('routes') }} · {{ p.routes.length }} / {{ p.fleet.length }}
+          {{ t('working') }}
+        </h2>
+        <button
+          (click)="addTruck()"
+          [disabled]="p.fleet.length >= region.trade.truckLimit"
+        >
+          + {{ t('addTruck') }} ({{ p.fleet.length }}/{{
+            region.trade.truckLimit
+          }})
+        </button>
+      </div>
+      <p class="note">
+        {{ t('routesHelp') }}
+        <a [href]="source(region.trade.source)" target="_blank" rel="noopener"
+          >{{ region.trade.source }} ↗</a
+        >
+      </p>
+      @for (v of fleetRows(); track v.truck) {
+        <section class="vehicle" [attr.data-truck]="v.truck">
+          <div class="truck">
+            <b [attr.data-color]="v.color">{{ t('truck') }} {{ v.truck }}</b>
+            <select
+              class="input"
+              [attr.aria-label]="t('truck') + v.truck + t('capacity')"
+              [ngModel]="v.capacity"
+              (ngModelChange)="resizeTruck(v.truck, $event)"
+            >
+              @for (n of region.trade.capacities; track n) {
+                <option [ngValue]="n">{{ n }} {{ t('slots') }}</option>
+              }
+            </select>
+          </div>
+          @if (v.order; as r) {
+            <div class="route">
+              <label
+                >{{ t('from') }}
+                <select
+                  class="input"
+                  [attr.aria-label]="t('truck') + v.truck + t('from')"
+                  [ngModel]="r.from"
+                  (ngModelChange)="changeRoute(v.truck, { from: $event })"
+                >
+                  @for (s of region.sites; track s.id) {
+                    <option [value]="s.id">{{ name(s.name) }}</option>
+                  }
+                </select>
+              </label>
+              <button
+                [attr.aria-label]="t('reverse') + v.truck"
+                [title]="t('reverse')"
+                (click)="changeRoute(v.truck, { from: r.to, to: r.from })"
+              >
+                ⇄
+              </button>
+              <label
+                >{{ t('to') }}
+                <select
+                  class="input"
+                  [attr.aria-label]="t('truck') + v.truck + t('to')"
+                  [ngModel]="r.to"
+                  (ngModelChange)="changeRoute(v.truck, { to: $event })"
+                >
+                  @for (s of region.sites; track s.id) {
+                    <option [value]="s.id">{{ name(s.name) }}</option>
+                  }
+                </select>
+              </label>
+            </div>
+            <div class="cargo">
+              <i [style.background-position]="icon(items()[r.item].icon)"></i>
+              <label
+                >{{ t('cargo') }}
+                <select
+                  class="input"
+                  [attr.aria-label]="t('truck') + v.truck + t('cargo')"
+                  [ngModel]="r.item"
+                  (ngModelChange)="changeRoute(v.truck, { item: $event })"
+                >
+                  @for (i of freight(); track i.id) {
+                    <option [value]="i.id">{{ name(i.name) }}</option>
+                  }
+                </select>
+              </label>
+            </div>
+            <div class="load">
+              <span class="field"
+                >{{ t('slots')
+                }}<lab-gy-number
+                  [label]="t('truck') + v.truck + t('slots')"
+                  [value]="r.slots"
+                  [min]="1"
+                  [max]="v.capacity"
+                  (changed)="changeRoute(v.truck, { slots: $event })"
+              /></span>
+              <span class="field"
+                >{{ t('travel')
+                }}<lab-gy-number
+                  [label]="t('truck') + v.truck + t('travel')"
+                  [value]="r.seconds"
+                  [min]="1"
+                  [max]="3600"
+                  (changed)="changeRoute(v.truck, { seconds: $event })"
+              /></span>
+              <b>{{ number(routeRate(r)) }}{{ t('minute') }}</b>
+            </div>
+            @if (v.compartments.length) {
+              <div class="compartments">
+                @for (n of v.compartments; track n) {
+                  <button
+                    [class.filled]="n <= r.slots"
+                    [attr.aria-pressed]="n === r.slots"
+                    [attr.aria-label]="
+                      t('truck') + ' ' + v.truck + ' · ' + n + ' ' + t('slots')
+                    "
+                    [title]="
+                      n +
+                      ' ' +
+                      t('slots') +
+                      ' · ' +
+                      number((n * region.trade.slotSize * 60) / r.seconds) +
+                      t('minute')
+                    "
+                    (click)="changeRoute(v.truck, { slots: n })"
+                  >
+                    {{ n }}
+                  </button>
+                }
+              </div>
+            }
+            <div class="nets">
+              @for (start of [true, false]; track start) {
+                @let balance = routeBalance(r, start);
+                <span [class.warn]="balance.net < 0">
+                  {{ t(start ? 'from' : 'to') }}
+                  {{ delta(balance.withoutTruck[v.truck]) }} →
+                  <b>{{ delta(balance.net) }}</b>
+                  @if (balance.exposed) {
+                    <small class="warn">{{ t('risk') }}</small>
+                  }
+                </span>
+              }
+            </div>
+            <button (click)="assign(v.truck, false)">{{ t('stop') }}</button>
+          } @else {
+            <span>{{ t('idle') }}</span>
+            <button (click)="assign(v.truck, true)">+ {{ t('route') }}</button>
+            <button (click)="removeTruck(v.truck)">{{ t('remove') }}</button>
+          }
+        </section>
+      }
+    }
+    @case ('economy') {
+      @let cash = p.treasury;
+      <h2>{{ item('dust') }} · {{ t('minute') }} ◇</h2>
+      <div class="scroll">
+        <table class="ledger economy">
+          <thead>
+            <tr>
+              @for (
+                k of [
+                  'site',
+                  'echoling',
+                  'songseeker',
+                  'contribution',
+                  'lab',
+                  'research',
+                  'gear',
+                  'gearDemand',
+                ];
+                track k
+              ) {
+                <th>{{ t(k) }}</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (s of region.sites; track s.id) {
+              @let local = p.sites[s.id]; @let b = totals.sites[s.id];
+              <tr>
+                <td class="cell-site">
+                  <button (click)="tab('production', s.id)">
+                    {{ name(s.name) }} →
+                  </button>
+                </td>
+                <td class="cell-echoling" [attr.data-label]="t('echoling')">
+                  {{ local.population.echoling }}
+                </td>
+                <td class="cell-songseeker" [attr.data-label]="t('songseeker')">
+                  {{ local.population.songseeker }}
+                </td>
+                <td
+                  class="cell-contribution"
+                  [attr.data-label]="t('contribution')"
+                >
+                  +{{ number(b.income) }}
+                </td>
+                <td class="cell-lab" [attr.data-label]="t('lab')">
+                  {{ b.lines['component'].count }}
+                </td>
+                <td class="cell-research" [attr.data-label]="t('research')">
+                  {{ local.researchSpeed * 100 }}%
+                </td>
+                <td class="cell-gear" [attr.data-label]="t('gear')">
+                  {{ number(b.balances['component'].made * 60) }}
+                </td>
+                <td
+                  class="cell-gear-demand"
+                  [attr.data-label]="t('gearDemand')"
+                >
+                  <lab-gy-number
+                    [label]="name(s.name) + t('gearDemand')"
+                    [decimal]="true"
+                    [max]="1000000"
+                    [value]="b.balances['component'].demand"
+                    (changed)="gearDemand(s.id, $event)"
+                  />
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (gearTargets(); as targets) {
+        @if (targets.blocked) {
+          <p class="note target-limit">{{ t('gearLimit') }}</p>
+        } @else {
+          <div class="row">
+            <button
+              class="set-component-targets"
+              (click)="setGearTargets(targets.changes)"
+            >
+              {{ t('gearSet') }}
+            </button>
+            <small>{{ t('gearSetHelp') }}</small>
+          </div>
+        }
+      }
+      <p class="note">{{ t('incomeHelp') }}</p>
+      @if (readings().length > 1) {
+        <details class="detail frames">
+          <summary>
+            {{ t('hud') }} · {{ name(site().name) }} ({{
+              readings().length - 1
+            }})
+          </summary>
+          <p class="note">{{ t('hudHelp') }}</p>
+          <div class="scroll">
+            <table class="ledger readings">
+              <thead>
+                <tr>
+                  <th>{{ t('hudSource') }}</th>
+                  @for (role of roles; track role) {
+                    <th>{{ t(role) }}</th>
+                  }
+                  <th>{{ t('hudIncome') }}</th>
+                  @for (g of residentGoods(); track g.id) {
+                    <th>{{ name(g.name) }}</th>
+                  }
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of readings(); track row.source) {
+                  <tr [attr.data-frame]="row.source">
+                    <td class="cell-site">
+                      @if (row.source) {
+                        <a
+                          [href]="source(row.source)"
+                          target="_blank"
+                          rel="noopener"
+                          >{{ row.source }} ↗</a
+                        >
+                      } @else {
+                        <b>{{ t('hudCurrent') }}</b>
+                      }
+                      @if (row.researchSpeed) {
+                        <small class="lab-speed"
+                          >{{ t('lab') }} {{ row.researchSpeed * 100 }}%</small
+                        >
+                      }
+                    </td>
+                    @for (role of roles; track role) {
+                      <td [attr.data-label]="t(role)">
+                        @if (row.population[role] !== null) {
+                          {{ row.free[role] }}/{{ row.population[role] }}
+                          @if (row.shortage[role]) {
+                            <small class="warn"
+                              >{{ t(row.source ? 'short' : 'fullShort') }}
+                              {{ row.shortage[role] }}</small
+                            >
+                          }
+                        } @else {
+                          <small [title]="t('notVisible')">—</small>
+                        }
+                      </td>
+                    }
+                    <td [attr.data-label]="t('hudIncome')">
+                      @if (row.income !== null) {
+                        +{{ row.income }}<small>{{ row.balance }}</small>
+                      } @else {
+                        <small [title]="t('notVisible')">—</small>
+                      }
+                    </td>
+                    @if (row.products; as observed) {
+                      @for (g of residentGoods(); track g.id) {
+                        <td
+                          [attr.data-label]="name(g.name)"
+                          [class.warn]="observed.net[g.id] < 0"
+                        >
+                          <span>
+                            @if (observed.net[g.id] !== undefined) {
+                              {{ delta(observed.net[g.id]) }}
+                              @if (
+                                !row.source &&
+                                here.balances[g.id].theoreticalNet !==
+                                  observed.net[g.id]
+                              ) {
+                                <small
+                                  >{{ t('full') }}
+                                  {{
+                                    delta(here.balances[g.id].theoreticalNet)
+                                  }}</small
+                                >
+                              }
+                            } @else {
+                              <small [title]="t('notVisible')">—</small>
+                            }
+                            @if (observed.triangles.includes(g.id)) {
+                              <span
+                                class="gain"
+                                role="img"
+                                [attr.aria-label]="t('hudMarker')"
+                                [title]="t('hudMarker')"
+                                >▲</span
+                              >
+                            }
+                          </span>
+                        </td>
+                      }
+                    } @else {
+                      <td
+                        class="cell-site"
+                        [attr.colspan]="residentGoods().length"
+                      >
+                        <small>{{ t('hudCollapsed') }}</small>
+                      </td>
+                    }
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </details>
+      }
+      <div class="row">
+        <span class="field">
+          <i [style.background-position]="icon(items()['component'].icon)"></i>
+          {{ t('targetComponents') }}
+          <lab-gy-number
+            [label]="t('targetComponents')"
+            [min]="1"
+            [max]="1000000"
+            [value]="gearTarget()"
+            (changed)="gearTarget.set($event)"
+          />
+        </span>
+        <b
+          >{{ t('minutesNeeded') }}
+          {{
+            totals.gearPerHour
+              ? number((60 * gearTarget()) / totals.gearPerHour)
+              : '∞'
+          }}</b
+        >
+        <small>{{ t('steady') }}</small>
+      </div>
+      <div class="detail">
+        <h2>
+          <i [style.background-position]="icon(region.housing.icon)"></i
+          >{{ name(region.housing.name) }} · {{ name(site().name) }}
+        </h2>
+        <ng-container [ngTemplateOutlet]="housingPlanner" />
+        <details class="manual-homes">
+          <summary>{{ t('oneTime') }}</summary>
+          <p class="note">{{ t('oneTimeHelp') }}</p>
+          <span class="field"
+            >{{ t('homes')
+            }}<lab-gy-number
+              [value]="housing()"
+              [min]="1"
+              [label]="t('homes')"
+              (changed)="housing.set($event)"
+          /></span>
+          @for (
+            level of region.housing.levels;
+            track level.cap;
+            let j = $index
+          ) {
+            <div class="row">
+              <span
+                >{{ name(level.name) }} · {{ t(level.role) }}
+                {{ level.cap * housing() }}</span
+              >
+              @for (input of entries(level.demand); track input[0]) {
+                <span class="material"
+                  ><i
+                    [style.background-position]="icon(items()[input[0]].icon)"
+                  ></i
+                  >{{ item(input[0]) }} +{{ input[1] * housing() }}</span
+                >
+              }
+              <button (click)="addHomes(j)">{{ t('addDemand') }}</button>
+              <a [href]="source(level.source)" target="_blank" rel="noopener"
+                >{{ level.source }} ↗</a
+              >
+            </div>
+          }
+        </details>
+      </div>
+      <div class="detail">
+        <h2>
+          <i [style.background-position]="icon(items()['catalyst'].icon)"></i
+          >{{ item('catalyst') }}
+        </h2>
+        <div class="row">
+          @for (key of moneyKeys; track key) {
+            <span class="field"
+              >{{ t(key)
+              }}<lab-gy-number
+                class="money"
+                [value]="cash[key]"
+                [label]="t(key)"
+                [min]="key === 'price' ? 1 : 0"
+                [max]="
+                  key === 'purchase'
+                    ? region.shop.stock
+                    : key === 'price'
+                      ? 1000000000
+                      : 1000000000000
+                "
+                (changed)="money(key, $event)"
+            /></span>
+          }
+        </div>
+        <div class="row">
+          <button (click)="money('price', region.shop.discounted)">
+            {{ t('discount') }} {{ number(region.shop.discounted) }}
+          </button>
+          <button (click)="money('price', region.shop.price)">
+            {{ t('regular') }} {{ number(region.shop.price) }}
+          </button>
+          <button (click)="money('balance', region.shop.balance)">
+            {{ t('shopBalance') }} {{ number(region.shop.balance) }}
+          </button>
+        </div>
+        <div class="row">
+          <span
+            >{{ t('cost') }} <b>{{ number(totals.cost) }}</b> ({{
+              totals.batches
+            }}
+            {{ t('batches') }})</span
+          >
+          <span [class.warn]="totals.after < 0"
+            >{{ t('after') }} <b>{{ number(totals.after) }}</b></span
+          >
+          @if (totals.after < 0) {
+            <span
+              >{{ t('wait') }}
+              <b>{{
+                totals.wait === undefined ? '∞' : number(totals.wait)
+              }}</b></span
+            >
+          } @else {
+            <span [class.warn]="totals.overflow"
+              >{{ t('overflow') }} <b>{{ number(totals.overflow) }}</b></span
+            >
+          }
+        </div>
+        @if (totals.after >= 0) {
+          @let estimate = projection();
+          <div class="row forecast">
+            <span class="field"
+              >{{ t('forecast') }}
+              <lab-gy-number
+                [label]="t('forecast')"
+                [value]="hours()"
+                [decimal]="true"
+                [max]="8760"
+                (changed)="hours.set($event)"
+              />
+            </span>
+            <span
+              >{{ t('projected') }} <b>{{ number(estimate.balance) }}</b></span
+            >
+            <span [class.warn]="estimate.overflow"
+              >{{ t('excess') }} <b>{{ number(estimate.overflow) }}</b></span
+            >
+            @if (estimate.overflow) {
+              @if (estimate.extra) {
+                <button
+                  (click)="money('purchase', cash.purchase + estimate.extra)"
+                >
+                  {{ t('extra') }} +{{ estimate.extra }}
+                </button>
+              }
+              @if (estimate.risk) {
+                <span class="warn"
+                  >{{ t('unspent') }} {{ number(estimate.risk) }}</span
+                >
+              }
+            }
+          </div>
+          <small>{{ t('forecastHelp') }}</small>
+        }
+        <p>
+          {{ t('shopHelp') }}
+          <a [href]="source(region.shop.source)" target="_blank" rel="noopener"
+            >{{ region.shop.source }} ↗</a
+          >
+        </p>
+      </div>
+    }
+    @case ('recipes') {
+      @let f = formula();
+      @let m = machines()[f.machine];
+      <p class="note">{{ t('catalogHelp') }}</p>
+      <div class="catalog">
+        <div class="picker">
+          @for (row of rows(); track row.item) {
+            <button
+              class="product"
+              [attr.aria-pressed]="row.item === f.item"
+              (click)="selected.set(row.item)"
+            >
+              <i [style.background-position]="icon(items()[row.item].icon)"></i
+              >{{ item(row.item) }}
+              {{ p.changes[row.item] ? '*' : row.estimates.length ? '◇' : '' }}
+            </button>
+          }
+        </div>
+        <div>
+          <div class="detail">
+            <h2>
+              <i [style.background-position]="icon(items()[f.item].icon)"></i
+              >{{ item(f.item) }}
+              @if (items()[f.item].provisional) {
+                <small>{{ t('temporary') }}</small>
+              }
+              <a [href]="source(f.source)" target="_blank" rel="noopener"
+                >{{ f.source }} ↗</a
+              >
+            </h2>
+            <div class="row">
+              @for (input of entries(f.inputs); track input[0]) {
+                <button class="product" (click)="selected.set(input[0])">
+                  <i
+                    [style.background-position]="icon(items()[input[0]].icon)"
+                  ></i>
+                  {{ item(input[0]) }} × {{ input[1] }}
+                </button>
+              } @empty {
+                <span>{{
+                  t(f.research ? 'researchInput' : 'localResource')
+                }}</span>
+              }
+              <span>→</span>
+              <span class="material"
+                ><i [style.background-position]="icon(m.icon)"></i
+                >{{ name(m.name) }} · {{ f.seconds }} {{ t('sec') }}</span
+              >
+              <span>→</span>
+              <span class="material"
+                ><i [style.background-position]="icon(items()[f.item].icon)"></i
+                >{{ item(f.item) }} × {{ f.quantity }}</span
+              >
+            </div>
+            <div class="row">
+              {{ t('baseRate') }}
+              <b
+                >{{ number((60 * f.quantity) / f.seconds) }}{{ t('minute') }}</b
+              >
+              {{ t('available') }}
+              @for (s of region.sites; track s.id) {
+                @if (
+                  items()[f.item].kind !== 'raw' || s.resources.includes(f.item)
+                ) {
+                  <button (click)="tab('production', s.id)">
+                    {{ name(s.name) }} →
+                  </button>
+                }
+              }
+            </div>
+            @if (consumers().length) {
+              <div class="row">
+                {{ t('downstream') }}
+                @for (out of consumers(); track out.item) {
+                  <button class="product" (click)="selected.set(out.item)">
+                    <i
+                      [style.background-position]="icon(items()[out.item].icon)"
+                    ></i
+                    >{{ item(out.item) }}
+                  </button>
+                }
+              </div>
+            }
+            @if (m.adjacent) {
+              <p>
+                ◇ {{ t('needsHost') }} {{ name(machines()[m.adjacent].name) }} ·
+                {{ t('sharing') }}
+              </p>
+            }
+            @if (m.grid) {
+              <p>
+                ◇ {{ t('grid') }} {{ m.grid.width }} × {{ m.grid.depth }}
+                @if (m.grid.pitch; as pitch) {
+                  · {{ t('pitch') }} {{ pitch }} × {{ pitch }}
+                  @if (here.lines[f.item].count; as count) {
+                    · {{ name(site().name) }} × {{ count }} →
+                    {{ count * pitch }} × {{ pitch }}
+                  }
+                }
+                <a [href]="source(m.grid.source)" target="_blank" rel="noopener"
+                  >{{ m.grid.source }} ↗</a
+                >
+              </p>
+              @if (m.grid.terrain; as tiles) {
+                <p>
+                  ◇ {{ t('terrain') }} {{ tiles.count }} × ({{ tiles.width }} ×
+                  {{ tiles.depth }}) · {{ t('footprint') }}
+                  {{
+                    m.grid.width * m.grid.depth +
+                      tiles.count * tiles.width * tiles.depth
+                  }}
+                  <a
+                    [href]="source(tiles.source)"
+                    target="_blank"
+                    rel="noopener"
+                    >{{ tiles.source }} ↗</a
+                  >
+                </p>
+              }
+            }
+            @if (p.changes[f.item]) {
+              <p class="warn">* {{ t('customized') }}</p>
+            }
+            @if (f.estimates.length) {
+              <p class="warn">
+                ◇ {{ t('inferred') }}
+                @for (field of f.estimates; track field) {
+                  {{ t(field) }}
+                }
+              </p>
+            } @else if (!p.changes[f.item]) {
+              <p class="gain">{{ t('observed') }}</p>
+            }
+          </div>
+          @if (chain().inputs.length) {
+            <details class="detail chain" [open]="chain().inputs.length > 1">
+              <summary>{{ t('chain') }} · {{ item(f.item) }}</summary>
+              <div class="row">
+                <span class="field">
+                  {{ t('chainTarget') }}
+                  <lab-gy-number
+                    [min]="0.001"
+                    [max]="1000000"
+                    [decimal]="true"
+                    [label]="t('chainTarget')"
+                    [value]="chainRate()"
+                    (changed)="chainRate.set($event)"
+                  />
+                </span>
+                <small>{{ t('chainHelp') }}</small>
+              </div>
+              <ng-template #branch let-node>
+                <div class="chain-step">
+                  <button
+                    (click)="selected.set(node.item)"
+                    class="chain-item"
+                    [attr.data-node]="node.item"
+                  >
+                    <i
+                      [style.background-position]="
+                        icon(items()[node.item].icon)
+                      "
+                    ></i>
+                    <span>
+                      {{ item(node.item)
+                      }}{{
+                        p.changes[node.item] ? ' *' : node.estimated ? ' ◇' : ''
+                      }}
+                      <b>{{ number(node.units) }}{{ t('minute') }}</b>
+                      <small
+                        >{{ name(machines()[node.machine].name) }} ×
+                        {{ number(node.facilities) }}</small
+                      >
+                    </span>
+                  </button>
+                  @if (node.inputs.length) {
+                    <ul class="chain-inputs">
+                      @for (child of node.inputs; track child.item) {
+                        <li>
+                          <ng-container
+                            [ngTemplateOutlet]="branch"
+                            [ngTemplateOutletContext]="{ $implicit: child }"
+                          />
+                        </li>
+                      }
+                    </ul>
+                  }
+                </div>
+              </ng-template>
+              <div class="chain-graph">
+                <ng-container
+                  [ngTemplateOutlet]="branch"
+                  [ngTemplateOutletContext]="{ $implicit: chain() }"
+                />
+              </div>
+            </details>
+          }
+          <div class="detail">
+            <h2>{{ t('bySite') }} · {{ item(f.item) }}</h2>
+            <div class="scroll">
+              <table class="ledger">
+                <thead>
+                  <tr>
+                    @for (
+                      key of [
+                        'site',
+                        'made',
+                        'supply',
+                        'in',
+                        'used',
+                        'demand',
+                        'out',
+                        'net',
+                      ];
+                      track key
+                    ) {
+                      <th>{{ t(key) }}</th>
+                    }
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (s of region.sites; track s.id) {
+                    @let b = totals.sites[s.id].balances[f.item];
+                    <tr [class.loss]="b.net < 0">
+                      <td class="cell-site">
+                        <button (click)="tab('warehouse', s.id)">
+                          {{ name(s.name) }} →
+                        </button>
+                      </td>
+                      <td [attr.data-label]="t('made')">
+                        {{ number(b.made) }}
+                      </td>
+                      <td [attr.data-label]="t('supply')">
+                        {{ number(b.supply) }}
+                      </td>
+                      <td [attr.data-label]="t('in')">
+                        {{ number(b.received) }}
+                      </td>
+                      <td [attr.data-label]="t('used')">
+                        {{ number(b.used) }}
+                      </td>
+                      <td [attr.data-label]="t('demand')">
+                        {{ number(b.demand) }}
+                      </td>
+                      <td [attr.data-label]="t('out')">{{ number(b.sent) }}</td>
+                      <td
+                        class="cell-net"
+                        [attr.data-label]="t('net')"
+                        [class.warn]="b.net < 0"
+                        [class.gain]="b.net > 0"
+                      >
+                        {{ delta(b.net) }}
+                        @if (b.exposed) {
+                          <small class="warn">{{ t('risk') }}</small>
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            @for (r of p.routes; track r.truck) {
+              @if (r.item === f.item) {
+                <button class="material" (click)="tab('routes')">
+                  {{ t('truck') }} {{ r.truck }} ·
+                  {{ name(locations()[r.from].name) }} →
+                  {{ name(locations()[r.to].name) }} · {{ number(routeRate(r))
+                  }}{{ t('minute') }}
+                </button>
+              }
+            }
+          </div>
+          <div class="detail adjust">
+            <h2>{{ t('adjust') }}</h2>
+            <p>{{ t('adjustHelp') }}</p>
+            @if (f.research) {
+              <ng-container [ngTemplateOutlet]="cyclesPanel" />
+            }
+            <div class="row">
+              @for (field of formulaKeys; track field) {
+                <span class="field"
+                  >{{ t(field) }}
+                  <lab-gy-number
+                    [label]="t(field)"
+                    [value]="f[field]"
+                    [min]="field === 'jobs' && f.research ? 0 : 1"
+                    [max]="field === 'seconds' ? 3600 : 100"
+                    (changed)="coefficient(field, $event)"
+                /></span>
+              }
+              @if (f.jobs) {
+                <label
+                  >{{ t('role') }}
+                  <select
+                    class="input"
+                    [ngModel]="f.role"
+                    (ngModelChange)="coefficient('role', $event)"
+                  >
+                    @for (role of roles; track role) {
+                      <option [value]="role">{{ t(role) }}</option>
+                    }
+                  </select></label
+                >
+              } @else {
+                <small>{{ t('noJobs') }} ◇</small>
+              }
+            </div>
+            <div class="row">
+              @for (input of entries(f.inputs); track input[0]) {
+                <span class="field"
+                  >{{ item(input[0]) }} ×
+                  <lab-gy-number
+                    [label]="item(input[0])"
+                    [value]="input[1]"
+                    [min]="1"
+                    [max]="100"
+                    (changed)="coefficient('inputs', $event, input[0])"
+                /></span>
+              }
+              <button [disabled]="!p.changes[f.item]" (click)="resetRecipe()">
+                {{ t('restore') }}
+              </button>
+              <button class="primary" (click)="tab('production')">
+                {{ t('returnTo') }} {{ name(site().name) }} →
+              </button>
+            </div>
+          </div>
+          <div class="detail">
+            <h2>{{ t('observations') }} · {{ item(f.item) }}</h2>
+            @for (note of notes(); track note.source) {
+              <p class="note">
+                {{ name(note.text) }}
+                <a [href]="source(note.source)" target="_blank" rel="noopener"
+                  >{{ note.source }} ↗</a
+                >
+              </p>
+            }
+          </div>
+          <p class="note">{{ t('evidence') }}</p>
+          <div class="row">
+            @for (ref of region.references; track ref) {
+              <a [href]="source(ref)" target="_blank" rel="noopener"
+                >{{ ref }} ↗</a
+              >
+            }
+          </div>
+        </div>
+      </div>
+    }
+  }
+  <footer>{{ region.version }} · {{ t('disclaimer') }}</footer>
+</main>

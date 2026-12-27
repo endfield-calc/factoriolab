@@ -1,0 +1,119 @@
+.chain summary {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.chain .row {
+  margin: 0.8rem 0;
+}
+
+.chain-item {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+  padding: 0.45rem;
+  width: 100%;
+  min-height: 5rem;
+  text-align: left;
+  font-size: 0.86rem;
+}
+
+.chain-item b,
+.chain-item small {
+  display: block;
+}
+
+.chain-item b {
+  color: var(--accent);
+}
+
+.chain-graph {
+  padding: 0.16rem;
+  overflow-x: auto;
+}
+
+.chain-inputs {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+}
+
+.chain-inputs li {
+  position: relative;
+  padding: 0.4rem 0 0.4rem 1.5rem;
+}
+
+.chain-inputs li::before,
+.chain-inputs li::after {
+  position: absolute;
+  top: 0;
+  left: 0.75rem;
+  border-left: 1px solid var(--color-gray-500);
+  height: 100%;
+  content: '';
+}
+
+.chain-inputs li:last-child::before {
+  height: 2.9rem;
+}
+
+.chain-inputs li::after {
+  top: 2.9rem;
+  border-top: 1px solid var(--color-gray-500);
+  width: 0.75rem;
+  height: 0;
+}
+
+@media (width >= 1160px) {
+  .chain-step {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: center;
+    justify-content: end;
+  }
+
+  .chain-item {
+    width: 10.8rem;
+  }
+
+  .chain-inputs {
+    position: relative;
+  }
+
+  .chain-inputs li {
+    padding: 0.4rem 1.6rem 0.4rem 0;
+  }
+
+  .chain-inputs li::before,
+  .chain-inputs li::after {
+    right: 0.8rem;
+    left: auto;
+  }
+
+  .chain-inputs li:first-child::before {
+    top: 50%;
+    height: 50%;
+  }
+
+  .chain-inputs li:last-child::before {
+    height: 50%;
+  }
+
+  .chain-inputs li:only-child::before {
+    display: none;
+  }
+
+  .chain-inputs li::after {
+    top: 50%;
+    width: 0.8rem;
+  }
+
+  .chain-inputs::after {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    border-top: 1px solid var(--color-gray-500);
+    width: 0.85rem;
+    content: '';
+  }
+}

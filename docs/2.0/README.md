@@ -129,6 +129,14 @@ npm run import:endfield -- "D:/Workspace/WebStorm/endfield-data-builder/dist/cal
 
 可以只导入 `gypsosia.json` 和 `gypsosia.webp`。如果源目录还包含常规数据，则一并检查其完整性。白垩洲 [数据类型](../../src/endfield/gypsosia/model.ts) 和 [运行时校验](../../src/endfield/gypsosia/validate.ts) 要与构建器同步修改。试玩资料的原片和时间索引可从「配方与依据」打开。
 
+## 部署 2.0 测试站
+
+向 `endfield-calc/factoriolab` 的 `codex/endfield-2.0` 推送时，[部署工作流](../../.github/workflows/deploy.yml) 使用本分支已提交的计算器数据构建站点。验证通过后，只把 `dist/endfield-sites/pages/` 的内容推送到 [staging-2.0](https://github.com/endfield-calc/staging-2.0) 的 `main` 根目录。发布前会核对分支最新提交，重跑已被后续提交取代的任务不会回退站点。
+
+手动更新时，在 [Actions 的 Deploy 工作流](https://github.com/endfield-calc/factoriolab/actions/workflows/deploy.yml) 点 **Run workflow**，将分支切换到 **`codex/endfield-2.0`**，保留两项默认值再运行。入口沿用默认分支注册的同名文件。2.0 分支忽略旧版的两个发布选项，目标始终为 `staging-2.0`。运行其他分支会使用相应分支自己的工作流。
+
+站点按独立域名的根路径 `/` 构建，白垩洲入口为 `/aef/gypsosia`。目标仓库的 Pages 发布源为 `main` 的 `/ (root)`，域名由 Pages 设置管理。发布时保留目标仓库的 `CNAME`。跨仓库写入使用计算器仓库已有的 `PUBLISH_TOKEN`，不触发数据构建器。
+
 ## 这版验证过什么
 
 2026-12-27 在本机验证 `2.0-preview.20261227`。计算器从 `acf26393` 建立 `codex/endfield-2.0`，构建器从 `f740b2f` 建立同名分支。旧地区按 [1.7.2 基线](../1.7.2/README.md) 对照。

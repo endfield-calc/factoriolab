@@ -1,0 +1,83 @@
+name: Deploy staging-2.0
+run-name: Deploy staging-2.0 from ${{ github.ref_name }} (${{ github.event_name }})
+
+on:
+  push:
+    branches: [codex/endfield-2.0]
+  # The default branch registers deploy.yml as "Deploy". Accept the same
+  # dispatch fields so its Run workflow form also works on this branch.
+  # Neither field selects a destination here.
+  workflow_dispatch:
+    inputs:
+      should_deploy_to_gh_pages:
+        description: Ignored on 2.0 (staging-2.0 only)
+        type: boolean
+        default: false
+      should_deploy_to_yituliu:
+        description: Ignored on 2.0 (no Yituliu deployment)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  staging:
+    if: >-
+      github.repository == 'endfield-calc/factoriolab' &&
+      github.ref == 'refs/heads/codex/endfield-2.0' &&
+      github.event.deleted != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      # A re-run of an older commit must not cancel the latest push.
+      group: deploy-staging-2.0
+      queue: max
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '26.x'
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run test:delivery
+
+      - name: Build and verify the site for the staging domain root
+        run: |
+          npm run build:sites -- --base /
+          test -s dist/endfield-sites/pages/data/aef/gypsosia.json
+          test -s dist/endfield-sites/pages/data/aef/gypsosia.webp
+          test ! -e dist/endfield-sites/pages/CNAME
+          touch dist/endfield-sites/pages/.nojekyll
+
+      - name: Skip superseded builds and re-runs of old commits
+        id: head
+        shell: bash
+        run: |
+          latest=$(git ls-remote --exit-code origin "$GITHUB_REF" | cut -f1)
+          if [[ "$latest" == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Branch is now at $latest. Skipping deployment of $GITHUB_SHA."
+          fi
+
+      - name: Publish to endfield-calc/staging-2.0
+        if: steps.head.outputs.current == 'true'
+        uses: JamesIves/github-pages-deploy-action@fa24774553152dd7873cd16ebd8d959b010c5445 # v4.9.0
+        with:
+          token: ${{ secrets.PUBLISH_TOKEN }}
+          repository-name: endfield-calc/staging-2.0
+          branch: main
+          folder: dist/endfield-sites/pages
+          clean: true
+          # Pages manages this file in the destination repository.
+          clean-exclude: CNAME
+          force: false
+          commit-message: Deploy staging-2.0 from ${{ github.repository }}@${{ github.sha }}
+          git-config-name: 'github-actions[bot]'
+          git-config-email: '41898282+github-actions[bot]@users.noreply.github.com'

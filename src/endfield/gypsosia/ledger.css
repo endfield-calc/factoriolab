@@ -4,37 +4,24 @@
 
 table {
   width: 100%;
-  border-collapse: separate;
-  border-spacing: 0;
   text-align: right;
-  font-size: 0.9rem;
 }
 
-td,
-th {
-  border-bottom: 1px solid var(--border);
-  padding: 0.36rem 0.55rem;
+td {
   white-space: nowrap;
 }
 
-th {
-  background: var(--paper);
-  color: var(--color-gray-300);
-  font-weight: 500;
+th:not(:first-child) {
+  text-align: right;
 }
 
-td:first-child,
-th:first-child {
+td:first-child {
   text-align: start;
 }
 
 td small,
 .product small {
   display: block;
-}
-
-tr:hover td {
-  background: var(--paper);
 }
 
 .loss {
@@ -59,7 +46,7 @@ tr:hover td {
   background: var(--paper);
 }
 
-@media (width <= 780px) {
+@container (width <= 780px) {
   .ledger,
   tbody {
     display: block;
@@ -89,13 +76,10 @@ tr:hover td {
     align-items: start;
     border: 0;
     padding: 0;
+    height: auto;
     text-align: start;
     white-space: normal;
     overflow-wrap: anywhere;
-  }
-
-  tr:hover td {
-    background: none;
   }
 
   td[data-label]::before {

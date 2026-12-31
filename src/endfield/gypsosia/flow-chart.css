@@ -1,0 +1,134 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.frame {
+  position: relative;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background:
+    radial-gradient(circle, var(--dot) 0.85px, transparent 1px) 3px 3px / 15px
+      15px,
+    var(--panel);
+  overflow: clip;
+}
+
+.overview {
+  border: 0;
+  background: none;
+}
+
+.canvas {
+  display: block;
+  width: 100%;
+  min-height: min(45dvh, 24rem);
+  max-height: 75dvh;
+  overflow: clip;
+  cursor: grab;
+  user-select: none;
+}
+
+.canvas:active {
+  cursor: grabbing;
+}
+
+.vertical .canvas {
+  max-height: 65svh;
+}
+
+.stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.wires {
+  position: absolute;
+  inset: 0;
+  color: var(--highlight);
+}
+
+.wire {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2.25;
+  stroke-linejoin: round;
+}
+
+.dim {
+  opacity: 0.44;
+}
+
+.truck {
+  display: flex;
+  position: absolute;
+  flex-direction: column;
+  gap: 13px;
+  align-items: center;
+  justify-content: center;
+  transform: translate(-50%, -53%);
+  width: 142px;
+  white-space: nowrap;
+  font-size: 15px;
+}
+
+.truck fa-icon {
+  line-height: 1;
+  color: var(--highlight);
+  font-size: 26px;
+}
+
+.vertical .truck {
+  flex-direction: row;
+  gap: 30px;
+  justify-content: flex-start;
+  transform: translate(-50%, -50%);
+  width: 262px;
+}
+
+.vertical .truck fa-icon {
+  width: 116px;
+  text-align: right;
+}
+
+.selection {
+  display: flex;
+  position: relative;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  align-items: center;
+  border: 1px solid var(--edge);
+  border-top: none;
+  padding: 12px 40px 12px 16px;
+  font-size: 14px;
+}
+
+.selection button {
+  display: grid;
+  position: absolute;
+  top: 0;
+  right: 0;
+  place-content: center;
+  width: 36px;
+  height: 100%;
+  cursor: pointer;
+}
+
+.selection span {
+  color: var(--less);
+}
+
+.selection a {
+  color: var(--highlight);
+}
+
+.selection a:hover {
+  text-decoration: underline;
+}
+
+p {
+  padding: 5rem 1rem;
+  text-align: center;
+  color: var(--less);
+}

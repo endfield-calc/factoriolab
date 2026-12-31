@@ -4,6 +4,7 @@
   @if (faIcon(); as icon) {
     <fa-icon [icon]="icon"></fa-icon>
   }
+  <ng-content select="[labButtonIcon]" />
   @if (iconType(); as type) {
     @if (icon(); as icon) {
       <lab-icon

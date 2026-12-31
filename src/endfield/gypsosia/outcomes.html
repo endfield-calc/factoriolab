@@ -1,0 +1,101 @@
+@let l = ui();
+@let v = value();
+<div class="outputs" role="group" [attr.aria-label]="l.t('regional')">
+  <div class="research" [class.projected]="!v.lab">
+    <div class="main">
+      <span
+        class="tile"
+        [style.background-position]="l.tile('component')"
+      ></span>
+      <strong>{{ l.item('component') }}</strong>
+      <b>{{ v.lab ? l.rate('component', v.gear) : l.t('noLab') }}</b>
+    </div>
+    @if (v.lab) {
+      <span>{{
+        l.t('labSummary', {
+          people: l.number(v.population),
+          level: v.level,
+          speed: v.percent,
+        })
+      }}</span>
+      @if (v.fullGear > v.gear) {
+        <span>{{
+          l.t('fullOutput', { rate: l.rate('component', v.fullGear) })
+        }}</span>
+      } @else if (v.gear === v.maxGear) {
+        <span>{{ l.t('atLimit') }}</span>
+      } @else {
+        <span>{{
+          l.t('labReach', {
+            n: l.number(v.limit - v.population),
+            rate: l.rate('component', v.maxGear),
+          })
+        }}</span>
+      }
+    } @else {
+      <span>{{
+        l.t('potentialLab', { rate: l.rate('component', v.gear) })
+      }}</span>
+      @if (canAdd()) {
+        <button
+          type="button"
+          class="add-gear text-sm"
+          labButton
+          [faIcon]="plus"
+          color="brand"
+          text="autoGy.addOutput"
+          [textParams]="{ item: l.item('component') }"
+          (click)="add.emit({ item: 'component', amount: v.gear, site: '' })"
+        ></button>
+      }
+    }
+  </div>
+  <div class="income">
+    <div class="main">
+      <span class="tile" [style.background-position]="l.tile('dust')"></span>
+      <strong>{{ l.item('dust') }}</strong>
+      <b>{{ l.rate('dust', v.income) }}</b>
+    </div>
+    @if (v.fullIncome > v.income) {
+      <span>{{
+        l.t('fullOutput', { rate: l.rate('dust', v.fullIncome) })
+      }}</span>
+    } @else {
+      <span>{{ l.t('earning', { n: l.number(v.earning) }) }}</span>
+    }
+    @if (!hasIncomeGoal() && canAdd()) {
+      <button
+        type="button"
+        class="add-income text-sm"
+        labButton
+        [faIcon]="plus"
+        color="brand"
+        [text]="v.income ? 'autoGy.addOutput' : 'autoGy.tryIncome'"
+        [textParams]="
+          v.income ? { item: l.item('dust') } : { rate: l.rate('dust', 360) }
+        "
+        (click)="add.emit({ item: 'dust', amount: v.income || 360, site: '' })"
+      ></button>
+    } @else {
+      <span>{{ l.t('incomeHint') }}</span>
+    }
+  </div>
+  <div class="population">
+    <div class="main">
+      <fa-icon [icon]="people" />
+      <strong>{{ l.t('population') }}</strong>
+      <b>{{ l.rate('population', v.population) }}</b>
+    </div>
+    <span>{{
+      l.t('worked', {
+        n: l.number(v.employed),
+        free: l.number(v.population - v.employed),
+      })
+    }}</span>
+    <span>{{
+      v.full === v.population
+        ? l.t('fullyOccupied')
+        : l.t('vacant', { n: l.number(v.full - v.population) })
+    }}</span>
+  </div>
+</div>

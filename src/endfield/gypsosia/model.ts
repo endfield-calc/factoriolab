@@ -80,6 +80,8 @@ export interface District {
   paused?: Record<string, Counts>;
   /** Shared facilities per site, by machine. Omitted means unspecified. */
   facilityLimits?: Counts;
+  /** Total local extraction or harvest per minute, by raw item. Omitted means unlimited. */
+  resourceLimits?: Counts;
   supply: Counts;
   stock: Counts;
   machines: Counts;
@@ -88,7 +90,6 @@ export interface District {
   idle?: Counts;
   /** Extra primary facilities placed with no active recipe, keyed by machine. */
   emptyHosts?: Counts;
-  researchSpeed: number;
   plotEfficiency?: Counts;
 }
 export interface Route {
@@ -108,6 +109,8 @@ export interface FormulaChange {
 }
 export interface Plan {
   sites: Record<string, District>;
+  /** Research channels unlocked across all settlements. */
+  researchLevel: number;
   /** One entry per truck, in truck number order starting with truck 1. */
   fleet: number[];
   routes: Route[];
@@ -139,7 +142,7 @@ export interface Reading {
   products?: { net: Counts; triangles: string[]; partial?: true };
 }
 export interface Region {
-  schemaVersion: 2;
+  schemaVersion: 3;
   version: string;
   name: Name;
   sites: Site[];
@@ -160,8 +163,13 @@ export interface Region {
     slotSize: number;
     seconds: number;
   };
+  /** Historical HUD readings only. */
   researchSpeeds: number[];
-  researchCycles: { seconds: number; source: string }[];
+  research: {
+    channels: { capacity: number; percent: number }[];
+    source: string;
+    populationSource: string;
+  };
   shop: {
     source: string;
     balance: number;
@@ -215,8 +223,22 @@ export function limitedMachines(data: Region, site: Site): string[] {
   ];
 }
 
+/** Sum only the plots visible in this site's sample. Other machines remain unspecified. */
+export function observedLimits(site: Site): Counts {
+  const limits: Counts = {};
+  for (const { machine, limit } of site.plots ?? [])
+    limits[machine] = (limits[machine] ?? 0) + limit;
+  return limits;
+}
+
 export function formulas(data: Region, plan: Plan): Formula[] {
-  return data.recipes.map((f) => ({ ...f, ...plan.changes[f.item] }));
+  return data.recipes.map((f) => {
+    const change = plan.changes[f.item];
+    // Only staffing remains editable for the observed research recipe.
+    if (f.research && change)
+      return { ...f, jobs: change.jobs, role: change.role };
+    return { ...f, ...change };
+  });
 }
 
 /** Validated recipes form a DAG, but the display order need not be topological. */

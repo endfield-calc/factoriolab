@@ -139,33 +139,30 @@ export class InputNumber extends Control<Rational> {
     return a.eq(b);
   }
 
+  /** The editor can contain invalid text while value() still holds the last
+   * accepted number. Consumers that must not use stale values can check it. */
+  readonly parsed = computed(() => {
+    const text = this.text();
+    if (this.required() && text.trim() === '') return undefined;
+    try {
+      const value = rational(text);
+      return inRange(value, this.minimum(), this.maximum()) ? value : undefined;
+    } catch {
+      return undefined;
+    }
+  });
+
   onChange(event: Event): void {
     const type = event.type as EventType;
-    try {
-      const text = this.text();
-
-      if (this.required() && text.trim() === '') {
-        this.valueChange.next({ type, value: undefined });
-        if (type !== 'input') this.text.set(this.value()?.toString() ?? '0');
-        return;
-      }
-      if (text === '' && (type === 'keydown' || type === 'blur')) {
-        this.valueReset.emit();
-      }
-
-      const value = rational(text);
-      const min = this.minimum();
-      const max = this.maximum();
-      if (inRange(value, min, max)) {
-        this.valueChange.next({ type, value });
-        if (value && event.type === 'keydown') this.text.set(value.toString());
-        return;
-      }
-    } catch {
-      // Ignore error
+    const text = this.text();
+    const value = this.parsed();
+    if (this.required() && text.trim() === '') {
+      if (type !== 'input') this.text.set(this.value()?.toString() ?? '0');
+    } else if (text === '' && (type === 'keydown' || type === 'blur')) {
+      this.valueReset.emit();
     }
-
-    this.valueChange.next({ value: undefined, type });
+    this.valueChange.next({ type, value });
+    if (value && type === 'keydown') this.text.set(value.toString());
   }
 
   increment(direction: 1 | -1): void {

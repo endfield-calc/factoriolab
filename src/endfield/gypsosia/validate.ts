@@ -20,6 +20,15 @@ function integer(n: number, max: number, min = 0): boolean {
   return Number.isInteger(n) && n >= min && n <= max;
 }
 
+export function validResourceLimit(n: number): boolean {
+  return (
+    Number.isFinite(n) &&
+    n >= 0 &&
+    n <= 1e6 &&
+    Math.round(n * 1000) / 1000 === n
+  );
+}
+
 function record(value: object, field: string, keys?: string[]): void {
   check(
     value != null &&
@@ -55,13 +64,31 @@ function formula(
     check(allowed.includes(id) && integer(amount, 100, 1), `ingredient ${id}`);
 }
 
+function researchRecipe(f: FormulaChange): void {
+  check(
+    f.seconds === 120 && f.quantity === 1 && !Object.keys(f.inputs).length,
+    'research recipe',
+  );
+}
+
 /** Shared plans can change coefficients, never the recipe graph or its metadata. */
 export function assertPlan(
   data: Region,
   value: unknown,
 ): asserts value is Plan {
   const plan = value as Plan;
-  record(plan, 'plan', ['sites', 'fleet', 'routes', 'changes', 'treasury']);
+  record(plan, 'plan', [
+    'sites',
+    'fleet',
+    'routes',
+    'changes',
+    'treasury',
+    'researchLevel',
+  ]);
+  check(
+    integer(plan.researchLevel, data.research.channels.length, 1),
+    'research level',
+  );
   const sites = data.sites.map((s) => s.id);
   const recipes = new Map(data.recipes.map((f) => [f.item, f]));
   record(plan.changes, 'changes');
@@ -70,11 +97,22 @@ export function assertPlan(
     check(original != null, `recipe ${item}`);
     record(change, item, ['seconds', 'quantity', 'inputs', 'jobs', 'role']);
     formula(change, Object.keys(original.inputs), !!original.research, true);
+    if (original.research) researchRecipe(change);
   }
 
   record(plan.sites, 'sites', sites);
+  const optional = [
+    'emptyHosts',
+    'plotEfficiency',
+    'idle',
+    'homes',
+    'paused',
+    'facilityLimits',
+    'resourceLimits',
+  ];
   for (const site of data.sites) {
     const d = plan.sites[site.id];
+    check(d != null, site.id);
     record(d, site.id, [
       'population',
       'reserved',
@@ -83,13 +121,7 @@ export function assertPlan(
       'stock',
       'machines',
       'vacancies',
-      'researchSpeed',
-      ...(Object.hasOwn(d, 'idle') ? ['idle'] : []),
-      ...(Object.hasOwn(d, 'homes') ? ['homes'] : []),
-      ...(Object.hasOwn(d, 'paused') ? ['paused'] : []),
-      ...(Object.hasOwn(d, 'facilityLimits') ? ['facilityLimits'] : []),
-      ...(Object.hasOwn(d, 'emptyHosts') ? ['emptyHosts'] : []),
-      ...(Object.hasOwn(d, 'plotEfficiency') ? ['plotEfficiency'] : []),
+      ...optional.filter((key) => Object.hasOwn(d, key)),
     ]);
     if (Object.hasOwn(d, 'homes')) {
       check(d.homes != null, 'homes');
@@ -121,6 +153,15 @@ export function assertPlan(
       for (const [id, n] of Object.entries(d.facilityLimits))
         check(allowed.includes(id) && integer(n, 9999), 'facility limit');
     }
+    if (Object.hasOwn(d, 'resourceLimits')) {
+      check(d.resourceLimits != null, 'resource limits');
+      record(d.resourceLimits, 'resource limits');
+      for (const [id, n] of Object.entries(d.resourceLimits))
+        check(
+          site.resources.includes(id) && validResourceLimit(n),
+          'resource limit',
+        );
+    }
     if (Object.hasOwn(d, 'emptyHosts')) {
       check(d.emptyHosts != null, 'empty facilities');
       record(d.emptyHosts, 'empty facilities');
@@ -137,7 +178,6 @@ export function assertPlan(
           'plot efficiency',
         );
     }
-    check(data.researchSpeeds.includes(d.researchSpeed), 'research speed');
     for (const people of [d.population, d.reserved]) {
       record(people, 'people', ['echoling', 'songseeker']);
       check(
@@ -220,52 +260,6 @@ export function assertPlan(
   );
 }
 
-/** Only the known v1 graph is eligible for repair. First validate the whole
- * legacy plan so malformed quantities and excess vacancies are never clamped. */
-export function restorePlan(
-  data: Region,
-  value: unknown,
-  version: unknown,
-): Plan {
-  try {
-    assertPlan(data, value);
-    return value;
-  } catch (error) {
-    if (version !== undefined && version !== '2.0-preview.20261226')
-      throw error;
-  }
-  const oldJobs: Record<string, number> = { harmonium: 3, component: 2 };
-  const legacy = data.recipes.map((f) => ({
-    ...f,
-    jobs: oldJobs[f.item] ?? f.jobs,
-    inputs: f.item === 'gold' ? { harmonium: 1 } : f.inputs,
-  }));
-  assertPlan({ ...data, recipes: legacy }, value);
-  const plan = structuredClone(value);
-  const gold = plan.changes['gold'];
-  if (gold) gold.inputs = { crystal: gold.inputs['harmonium'] };
-  for (const f of data.recipes) {
-    const id = f.item;
-    if (!oldJobs[id] || plan.changes[id]) continue;
-    if (
-      Object.values(plan.sites).some(
-        (d) => (d.machines[id] ?? 0) * f.jobs < (d.vacancies[id] ?? 0),
-      )
-    ) {
-      const { role, seconds, quantity, inputs } = f;
-      plan.changes[id] = {
-        role,
-        seconds,
-        quantity,
-        inputs: { ...inputs },
-        jobs: oldJobs[id],
-      };
-    }
-  }
-  assertPlan(data, plan);
-  return plan;
-}
-
 function named(entries: { id: string; name: Name }[], field: string): string[] {
   check(Array.isArray(entries) && entries.length > 0, field);
   const ids = entries.map(({ id, name }) => {
@@ -286,14 +280,18 @@ export function assertRegion(value: unknown): asserts value is Region {
   const data = value as Region;
   record(data, 'region');
   check(
-    data.schemaVersion === 2 &&
-      text(data.version) &&
+    data.schemaVersion === 3 &&
+      data.version === '2.0-preview.20261231' &&
       text(data.name.zh) &&
       text(data.name.en),
     'version',
   );
   const sites = named(data.sites, 'sites');
-  check(sites.length === 3, 'sites');
+  check(
+    sites.length === 3 &&
+      ['rift', 'pillars', 'citadel'].every((id) => sites.includes(id)),
+    'sites',
+  );
   named(data.items, 'items');
   const machines = named(data.machines, 'machines');
   const icons = [...data.items, ...data.machines, data.housing].map(
@@ -403,8 +401,8 @@ export function assertRegion(value: unknown): asserts value is Region {
           (row.researchSpeed === undefined ||
             (Array.isArray(data.researchSpeeds) &&
               data.researchSpeeds.includes(row.researchSpeed))) &&
-          ((row.income === null && row.balance === null) ||
-            (text(row.income) && text(row.balance))),
+          (row.income === null || text(row.income)) &&
+          (row.balance === null || text(row.balance)),
         'reading',
       );
       times.add(row.source);
@@ -489,6 +487,16 @@ export function assertRegion(value: unknown): asserts value is Region {
     'housing',
   );
   named(levels, 'home types');
+  check(
+    ['starter', 'lodge', 'wanderer'].every((id) =>
+      levels.some(
+        (h) =>
+          h.id === id &&
+          h.role === (id === 'wanderer' ? 'songseeker' : 'echoling'),
+      ),
+    ),
+    'home roles',
+  );
   for (const level of levels) {
     check(
       integer(level.cap, 9999, 1) && sourced(level.source),
@@ -524,12 +532,14 @@ export function assertRegion(value: unknown): asserts value is Region {
       !Object.hasOwn(f.inputs, 'component'),
       'research cannot feed production',
     );
-    if (f.research)
+    if (f.research) {
+      researchRecipe(f);
       check(
         !hostMachines(data).includes(f.machine) &&
           !data.machines.find((m) => m.id === f.machine)?.adjacent,
         'standalone research',
       );
+    }
     check(
       (f.research === true) === (f.item === 'component') &&
         (f.research === undefined || typeof f.research === 'boolean'),
@@ -543,6 +553,8 @@ export function assertRegion(value: unknown): asserts value is Region {
     check(
       sourced(f.source) &&
         Array.isArray(f.estimates) &&
+        (!f.research ||
+          f.estimates.every((key) => key === 'jobs' || key === 'role')) &&
         f.estimates.every((key) =>
           [
             'seconds',
@@ -590,47 +602,66 @@ export function assertRegion(value: unknown): asserts value is Region {
       );
     }
   }
+  const { research, trade, income, shop } = data;
+  record(research, 'research', ['channels', 'source', 'populationSource']);
   check(
-    Array.isArray(data.researchCycles) &&
-      data.researchCycles.some(
-        (c) => c.seconds === data.recipes.find((f) => f.research)?.seconds,
-      ) &&
-      data.researchCycles.every(
-        (c) => sourced(c.source) && integer(c.seconds, 3600, 1),
-      ) &&
-      new Set(data.researchCycles.map((c) => c.seconds)).size ===
-        data.researchCycles.length,
-    'research cycles',
+    !Object.hasOwn(data, 'researchCycles') &&
+      sourced(research.source) &&
+      sourced(research.populationSource),
+    'research evidence',
   );
-  const { trade, income, shop } = data;
+  const channels = [
+    [20, 5],
+    [100, 0.5],
+    [200, 0.25],
+  ];
+  check(
+    Array.isArray(research.channels) &&
+      research.channels.length === channels.length,
+    'research channels',
+  );
+  for (const [i, [capacity, percent]] of channels.entries()) {
+    const channel = research.channels[i];
+    record(channel, 'research channel', ['capacity', 'percent']);
+    check(
+      channel.capacity === capacity && channel.percent === percent,
+      'research channel',
+    );
+  }
   check(
     sourced(trade.source) &&
       Array.isArray(trade.colors) &&
       trade.colors.length <= trade.truckLimit &&
       trade.colors.every((c) =>
-        ['green', 'yellow', 'red', 'purple', 'blue'].includes(c),
+        [
+          'green',
+          'yellow',
+          'red',
+          'purple',
+          'blue',
+          'magenta',
+          'orange',
+        ].includes(c),
       ),
     'truck colors',
   );
   check(integer(shop.balance, 1e12), 'shop balance');
   check(
-    integer(trade.truckLimit, 8, 1) &&
-      integer(trade.seconds, 3600, 1) &&
-      integer(trade.slotSize, 1e6, 1),
+    trade.truckLimit === 8 && trade.seconds === 60 && trade.slotSize === 6,
     'trade',
   );
-  for (const options of [trade.capacities, data.researchSpeeds])
+  for (const [options, expected] of [
+    [trade.capacities, [4, 6, 8]],
+    [data.researchSpeeds, [1, 2, 3]],
+  ])
     check(
       Array.isArray(options) &&
-        options.length > 0 &&
-        options.every((n) => integer(n, 1e6, 1)),
+        options.length === expected.length &&
+        expected.every((n, i) => n === options[i]),
       'options',
     );
   check(
-    integer(income.exempt, 9999) &&
-      [income.echoling, income.songseeker].every(
-        (n) => Number.isFinite(n) && n > 0,
-      ),
+    income.exempt === 15 && income.echoling === 3.6 && income.songseeker === 6,
     'income',
   );
   check(

@@ -1,7 +1,7 @@
 import sample from '/public/data/aef/gypsosia.json';
 
-import type { Plan, Region } from './model';
-import { assertPlan, assertRegion, restorePlan } from './validate';
+import { formulas, type Plan, type Region } from './model';
+import { assertPlan, assertRegion } from './validate';
 
 describe('Gypsosia data boundary', () => {
   let data: Region;
@@ -68,7 +68,8 @@ describe('Gypsosia data boundary', () => {
     invalid((r) => (r.readings![0].source = r.readings![1].source));
     invalid((r) => (r.readings![0].balance = ''));
     invalid((r) => (r.readings![0].income = ''));
-    invalid((r) => (r.readings![0].income = null));
+    invalid((r) => Reflect.deleteProperty(r.readings![0], 'income'));
+    invalid((r) => Reflect.deleteProperty(r.readings![0], 'balance'));
     invalid((r) => (r.readings![0].researchSpeed = 4));
     invalid((r) => (r.researchSpeeds = null as never));
     invalid((r) => (r.readings![0].population.songseeker = null));
@@ -122,13 +123,43 @@ describe('Gypsosia data boundary', () => {
     invalid((r) => (r.recipes[0].quantity = 0));
     invalid((r) => (r.sites[0].resources = ['unknown']));
     invalid((r) => (r.trade.slotSize = NaN));
+    invalid((r) => (r.trade.slotSize = 7));
+    invalid((r) => (r.trade.seconds = 59));
+    invalid((r) => (r.trade.truckLimit = 7));
+    invalid((r) => (r.income.exempt = 0));
+    invalid((r) => (r.income.songseeker = 6.01));
+    invalid(
+      (r) =>
+        (r.housing.levels.find((h) => h.id === 'lodge')!.role = 'songseeker'),
+    );
     invalid((r) => (r.trade.colors[0] = 'unknown'));
     invalid((r) => (r.trade.source = 'V99 01:13'));
     invalid((r) => (r.shop.balance = -1));
     invalid((r) => (r.researchSpeeds = []));
-    invalid((r) => (r.researchCycles = []));
-    invalid((r) => (r.researchCycles[0].seconds = 10));
-    invalid((r) => (r.researchCycles[1].source = 'V90 00:01'));
+    invalid((r) => (r.researchSpeeds = [1, 2, 3, 4]));
+    invalid((r) => (r.trade.capacities = [6, 8]));
+    invalid((r) => (r.trade.capacities = [4, 6, 6]));
+    invalid((r) => (r.schemaVersion = 2 as never));
+    invalid((r) => (r.version = '2.0-preview.20261227'));
+    invalid((r) => Object.assign(r, { researchCycles: [] }));
+    invalid((r) => (r.research = null as never));
+    invalid((r) => (r.research.channels = []));
+    invalid((r) => (r.research.channels[0].capacity = 21));
+    invalid((r) => (r.research.channels[1].percent = 0));
+    invalid((r) => (r.research.channels[2].percent = 0.251));
+    invalid((r) => r.research.channels.reverse());
+    invalid((r) => Object.assign(r.research.channels[1], { speed: 2 }));
+    invalid((r) => Object.assign(r.research, { gift: 500 }));
+    invalid((r) => (r.research.source = 'V90 00:01'));
+    invalid((r) => (r.research.populationSource = 'V53 54:60'));
+    invalid((r) => (r.recipes.find((f) => f.research)!.seconds = 10));
+    invalid((r) => (r.recipes.find((f) => f.research)!.quantity = 2));
+    invalid((r) =>
+      r.recipes.find((f) => f.research)!.estimates.push('seconds'),
+    );
+    invalid(
+      (r) => (r.recipes.find((f) => f.research)!.inputs = { crystal: 1 }),
+    );
     invalid((r) => (r.sites[0].plots![0].used = 1000));
     invalid((r) => (r.sites[0].plots![0].counts = { orchid: 6, fruit: 5 }));
     invalid((r) => (r.sites[0].plots![0].counts = { harmonium: 1 }));
@@ -231,46 +262,51 @@ describe('Gypsosia data boundary', () => {
     reject(plan);
   });
 
-  it('only migrates old preview recipe edges and previously legal vacancies', () => {
-    const old = '2.0-preview.20261226';
-    const d = plan.sites['rift'];
-    d.vacancies = { component: 1, harmonium: 3 };
-    const original = {
-      seconds: 15,
-      quantity: 2,
-      jobs: 4,
+  it('requires a regional level, fixes the lab recipe and allows custom staffing and four-slot vehicles', () => {
+    for (const researchLevel of [0, 1.1, 4, NaN, undefined, '1'])
+      reject({ ...plan, researchLevel });
+    const d = plan.sites['pillars'];
+    reject({
+      ...plan,
+      sites: { ...plan.sites, pillars: { ...d, researchSpeed: 1 } },
+    });
+    const change = {
+      seconds: 120,
+      quantity: 1,
+      inputs: {},
+      jobs: 3,
       role: 'echoling' as const,
-      inputs: { harmonium: 3 },
     };
-    plan.changes['gold'] = original;
-    reject(plan);
-    const fixed = restorePlan(data, plan, old);
-    assertPlan(data, fixed);
-    expect(fixed.changes['gold']).toEqual({
-      ...original,
-      inputs: { crystal: 3 },
-    });
-    expect(fixed.changes['harmonium'].jobs).toBe(3);
-    expect(fixed.changes['component'].jobs).toBe(2);
-    expect(fixed.sites['rift'].vacancies).toEqual({
-      component: 1,
-      harmonium: 3,
-    });
-    expect(plan.changes['gold'].inputs).toEqual({ harmonium: 3 });
-    expect(restorePlan(data, plan, undefined)).toEqual(fixed);
-    expect(() => restorePlan(data, plan, data.version)).toThrow();
-    expect(() => restorePlan(data, plan, 'unknown')).toThrow();
-    d.vacancies['harmonium'] = 4;
-    expect(() => restorePlan(data, plan, old)).toThrow();
-    d.vacancies = { component: 3 };
-    expect(() => restorePlan(data, plan, old)).toThrow();
-    d.vacancies = {};
-    d.machines = {};
-    const clean = restorePlan(data, plan, old);
-    expect(clean.changes['gold'].inputs).toEqual({ crystal: 3 });
-    expect(Object.keys(clean.changes)).toEqual(['gold']);
-    plan.changes['gold'].inputs['crystal'] = 1;
-    expect(() => restorePlan(data, plan, old)).toThrow();
+    plan.changes['component'] = change;
+    plan.fleet.push(4);
+    d.machines['component'] = 2;
+    d.vacancies['component'] = 6;
+    assertPlan(data, plan);
+    for (const patch of [
+      { seconds: 10 },
+      { quantity: 2 },
+      { inputs: { crystal: 1 } },
+    ]) {
+      plan.changes['component'] = { ...change, ...patch };
+      reject(plan);
+      // Even a direct manual calculation cannot reintroduce old cycle assumptions.
+      expect(formulas(data, plan).find((f) => f.research)).toEqual(
+        jasmine.objectContaining(change),
+      );
+    }
+  });
+
+  it('rejects a manual plan missing the regional research level even with local speed fields', () => {
+    const { researchLevel, ...withoutLevel } = plan;
+    reject(withoutLevel);
+    const sites = Object.fromEntries(
+      Object.entries(plan.sites).map(([site, d]) => [
+        site,
+        { ...d, researchSpeed: 2 },
+      ]),
+    );
+    reject({ ...withoutLevel, sites });
+    reject({ ...withoutLevel, sites, researchLevel });
   });
 
   it('allows only coefficient edits and caps vacancies by the edited jobs', () => {

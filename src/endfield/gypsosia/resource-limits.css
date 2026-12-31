@@ -1,0 +1,131 @@
+:host {
+  display: grid;
+  container-type: inline-size;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.pick {
+  display: none;
+}
+
+.limits {
+  max-width: 66rem;
+  table-layout: fixed;
+  text-align: start;
+  font-size: 0.875rem;
+}
+
+td,
+th {
+  border-bottom: 1px solid var(--outline);
+  padding: 0.125rem 0.5rem;
+  text-align: inherit;
+  font-weight: 400;
+}
+
+thead th {
+  padding-block: 0.375rem;
+  color: var(--less);
+}
+
+thead th:where(:not(:first-child)),
+td {
+  text-align: end;
+}
+
+.title th {
+  background: var(--panel);
+  padding-block: 0.375rem;
+  color: var(--highlight);
+  font-weight: 500;
+}
+
+.tile {
+  flex: none;
+  background: var(--atlas) no-repeat;
+  background-size: 3200% 100%;
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.pair {
+  display: flex;
+  column-gap: 0.375rem;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.usage {
+  overflow-wrap: anywhere;
+  color: var(--less);
+}
+
+.bound {
+  color: var(--highlight);
+  font-weight: 600;
+}
+
+lab-gy-limit {
+  flex: none;
+}
+
+@container (width < 51rem) {
+  .pick {
+    display: flex;
+    max-width: 22rem;
+  }
+
+  .other {
+    display: none;
+  }
+
+  .limits,
+  thead,
+  tbody {
+    display: block;
+  }
+
+  tr {
+    display: grid;
+    grid-template-columns: 44% 56%;
+    align-items: stretch;
+  }
+
+  th,
+  td {
+    display: flex;
+    align-items: center;
+  }
+
+  thead th:where(:not(:first-child)),
+  td {
+    justify-content: flex-end;
+  }
+
+  .title th {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (width < 29rem) {
+  td,
+  th {
+    padding-inline: 0.125rem;
+  }
+
+  .pair {
+    flex-wrap: wrap;
+    column-gap: 0.1875rem;
+  }
+
+  lab-gy-limit {
+    width: 5.5rem;
+  }
+}
+
+@container (width < 21rem) {
+  .tile {
+    display: none;
+  }
+}

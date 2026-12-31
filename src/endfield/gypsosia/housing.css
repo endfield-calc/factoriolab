@@ -76,12 +76,7 @@
   font-size: 0.85rem;
 }
 
-.cycles button[aria-pressed='true'] {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-@media (width <= 780px) {
+@container (width <= 780px) {
   .plot {
     display: flex;
     flex-wrap: wrap;

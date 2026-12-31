@@ -64,7 +64,7 @@
   height: 0;
 }
 
-@media (width >= 1160px) {
+@container (width >= 1160px) {
   .chain-step {
     display: flex;
     flex-direction: row-reverse;

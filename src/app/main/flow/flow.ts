@@ -6,6 +6,8 @@ import {
   DestroyRef,
   ElementRef,
   inject,
+  input,
+  output,
   signal,
   viewChild,
   ViewEncapsulation,
@@ -13,7 +15,7 @@ import {
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { faFileArrowDown, faGear } from '@fortawesome/free-solid-svg-icons';
-import { drag, select, Selection, zoom, zoomIdentity, ZoomTransform } from 'd3';
+import { drag, select, Selection, zoomIdentity } from 'd3';
 import ELK from 'elkjs';
 import { combineLatest, debounce, switchMap, tap, timer } from 'rxjs';
 
@@ -28,6 +30,7 @@ import {
   drawProducts,
   inletPosition,
 } from '~/d3/box-line/production-ports';
+import { flowZoom } from '~/d3/flow-zoom';
 import { num } from '~/d3/helpers';
 import {
   sankeyCenter,
@@ -89,6 +92,11 @@ function routing(settings: FlowSettings): boolean {
   host: { class: 'flex flex-col gap-1 pb-3 sm:gap-2 lg:pb-6' },
 })
 export class Flow {
+  /** A region can supply a complete, unit-labelled diagram without creating
+   * factory objectives or reading the factory's table selection. */
+  readonly diagram = input<{ data: FlowData; settings: FlowSettings }>();
+  readonly nodeSelected = output<string>();
+  readonly renderFailed = output();
   private readonly destroyRef = inject(DestroyRef);
   protected readonly dialog = inject(Dialog);
   protected readonly exporter = inject(Exporter);
@@ -104,11 +112,21 @@ export class Flow {
   private anchor?: { id: string; screen?: DOMMatrix | null };
 
   protected readonly selectedId = signal<string | undefined>(undefined);
-  protected readonly flowSettings = this.preferencesStore.flowSettings;
+  protected readonly flowData = computed(
+    () => this.diagram()?.data ?? this.flowBuilder.flowData(),
+  );
+  protected readonly flowSettings = computed(
+    () => this.diagram()?.settings ?? this.preferencesStore.flowSettings(),
+  );
   protected readonly localInputs = signal(true);
-  protected readonly showRouting = computed(() => routing(this.flowSettings()));
-  protected readonly hasGroups = computed(() =>
-    this.flowBuilder.flowData()?.nodes.some(isGroup),
+  private readonly hasLocalInputs = signal(false);
+  protected readonly showRouting = computed(
+    () =>
+      routing(this.flowSettings()) &&
+      (!this.diagram() || this.hasLocalInputs()),
+  );
+  protected readonly hasGroups = computed(
+    () => !this.diagram() && this.flowBuilder.flowData()?.nodes.some(isGroup),
   );
 
   private readonly elk = new ELK();
@@ -118,14 +136,20 @@ export class Flow {
 
   constructor() {
     combineLatest({
-      data: toObservable(this.flowBuilder.flowData),
+      data: toObservable(this.flowData),
       settings: toObservable(this.flowSettings),
     })
       .pipe(
         // An older ELK request may finish while the next render is debounced.
         tap(() => this.layoutVersion++),
         debounce(() => timer(this.anchor ? 0 : 200)),
-        switchMap(({ data, settings }) => this.rebuildChart(data, settings)),
+        switchMap(({ data, settings }) =>
+          this.rebuildChart(data, settings).catch((error: unknown) => {
+            if (!this.diagram()) throw error;
+            if (!this.destroyRef.destroyed && this.flowData() === data)
+              this.renderFailed.emit();
+          }),
+        ),
         takeUntilDestroyed(),
       )
       .subscribe();
@@ -186,7 +210,12 @@ export class Flow {
     return select(this.svgElement().nativeElement)
       .append('svg')
       .attr('viewBox', `0 0 ${width} ${height}`)
-      .attr('class', 'min-h-[75dvh]');
+      .attr(
+        'class',
+        this.diagram()
+          ? 'w-full min-h-[min(45dvh,24rem)] max-h-[75dvh]'
+          : 'min-h-[75dvh]',
+      );
   }
 
   rebuildSankey(flowData: FlowData, flowSettings: FlowSettings): void {
@@ -437,6 +466,7 @@ export class Flow {
       return;
 
     const edges = boxEdges(result.children, result.edges, flow.links, routed);
+    this.hasLocalInputs.set(edges.some((edge) => edge.local));
     const svg = this.createSvg(result.width, result.height).classed(
       'flow-layered',
       routed,
@@ -654,9 +684,10 @@ export class Flow {
         'class',
         'fill-white text-[6px] text-shadow-md text-shadow-black pointer-events-none',
       )
-      .attr('y', 26)
-      .attr('x', routed ? 19 : 21)
-      .attr('text-anchor', routed ? 'middle' : null)
+      .classed('flow-site', !!this.diagram())
+      .attr('y', this.diagram() ? 9 : 26)
+      .attr('x', this.diagram() ? 1 : routed ? 19 : 21)
+      .attr('text-anchor', routed && !this.diagram() ? 'middle' : null)
       .text((d) => d.sourceLabel ?? '#' + coalesce(d.recipeObjectiveId, ''));
 
     // Node text
@@ -792,6 +823,14 @@ export class Flow {
   ): void {
     this.svg = svg;
     nodes.on('click', this.activateNode);
+    if (this.diagram()) {
+      nodes
+        .attr('role', 'button')
+        .attr('tabindex', 0)
+        .attr('data-step', (d) => d.stepId)
+        .attr('aria-label', (d) => this.nodeTitle(d))
+        .on('keydown', this.activateNode);
+    }
     const groups = nodes
       .filter(isGroup)
       .attr('width', nodeWidth ?? ((): number => 38))
@@ -833,12 +872,7 @@ export class Flow {
       .attr('class', 'fill-white text-[11px] font-bold select-none')
       .text(label);
 
-    const behavior = zoom<SVGSVGElement, unknown>().on(
-      'zoom',
-      ({ transform }: { transform: ZoomTransform }) => {
-        svg.selectChildren('g').attr('transform', transform.toString());
-      },
-    );
+    const behavior = flowZoom();
     svg.call(behavior);
 
     const anchor = this.anchor;
@@ -890,6 +924,7 @@ export class Flow {
         screen: target.querySelector('g')?.getScreenCTM(),
       };
       this.flowBuilder.toggleGroup(node.id);
-    } else this.selectedId.set(node.stepId);
+    } else if (this.diagram()) this.nodeSelected.emit(node.stepId);
+    else this.selectedId.set(node.stepId);
   };
 }

@@ -1,26 +1,4 @@
-<div
-  class="gap-2 flex flex-wrap items-center"
-  role="group"
-  [attr.aria-label]="'endfield.bases.mode' | translate"
->
-  @for (mode of modes; track mode) {
-    <button
-      type="button"
-      labButton
-      [text]="'endfield.bases.' + mode"
-      [color]="plan.mode() === mode ? 'brand' : 'gray'"
-      [attr.aria-pressed]="plan.mode() === mode"
-      (click)="plan.apply({ mode })"
-    ></button>
-  }
-  <a
-    labButton
-    text="gy.entry"
-    routerLink="/aef/gypsosia"
-    [queryParams]="{ gpFrom: 'list' }"
-    queryParamsHandling="merge"
-  ></a>
-</div>
+<lab-base-modes />
 @if (plan.mode() === 'bases') {
   <div class="gap-3 flex flex-wrap items-end">
     <label class="gap-1 text-sm flex flex-col"

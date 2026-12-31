@@ -283,6 +283,29 @@ describe('RouterSync', () => {
     expect(service.updateState).toHaveBeenCalled();
   });
 
+  it('stops waiting for an old plan when the next link is still unpacking', async () => {
+    const next = Promise.withResolvers<Params>();
+    spyOn(service, 'unzipQueryParams').and.callFake((params) =>
+      params['z'] ? next.promise : Promise.resolve(params),
+    );
+    const update = spyOn(service, 'updateState');
+    TestBed.tick();
+    mockRoute.next({}, { odr: '99', v: '12' });
+    await Promise.resolve();
+    TestBed.tick();
+    mockRoute.queryParams.next({ z: 'new' });
+    service['settingsStore']['modDataResource'].set(mockModData);
+    service['settingsStore']['modHashResource'].set(mockModHash);
+    TestBed.tick();
+    expect(update).not.toHaveBeenCalled();
+
+    next.resolve({ odr: '1', v: '12' });
+    await next.promise;
+    TestBed.tick();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update.calls.mostRecent().args[1].odr).toBe('1');
+  });
+
   for (const missing of ['data', 'hash'] as const) {
     it(`waits when mod ${missing} is unavailable`, async () => {
       spyOn(service['settingsStore'], 'apply');
@@ -370,6 +393,23 @@ describe('RouterSync', () => {
   });
 
   describe('updateUrl', () => {
+    it('never navigates back to a save that finishes compressing late', async () => {
+      const first = Promise.withResolvers<LabParams>();
+      spyOn(service, 'getHash').and.returnValues(
+        first.promise,
+        Promise.resolve({ z: 'new' }),
+      );
+      const navigate = spyOn(service['router'], 'navigate').and.resolveTo(true);
+      const pending = service.updateUrl(mockZipData());
+      await service.updateUrl(mockZipData());
+      first.resolve({ z: 'old' });
+      await pending;
+      expect(navigate).toHaveBeenCalledOnceWith(
+        [],
+        jasmine.objectContaining({ queryParams: { z: 'new' } }),
+      );
+    });
+
     it('leaves a standalone plan and the previous workspace URL alone', async () => {
       spyOnProperty(
         service['router'].routerState.snapshot.root,

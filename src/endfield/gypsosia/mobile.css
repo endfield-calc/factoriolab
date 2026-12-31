@@ -1,49 +1,12 @@
-@media (width <= 780px) {
-  main,
-  .bar {
-    padding-inline: 0.6rem;
-  }
-
-  button {
+@container (width <= 780px) {
+  button:not([labbutton]) {
     padding: 0.35rem 0.48rem;
     font-size: 0.85rem;
-  }
-
-  .bar {
-    gap: 0.5rem;
-    padding-block: 0.45rem;
-  }
-
-  :where(.bar) .tools {
-    width: 100%;
-    white-space: nowrap;
-  }
-
-  .bar .tools > * {
-    flex: 1 1 auto;
-  }
-
-  :where(.bar .tools) button {
-    padding-inline: 0.32rem;
   }
 
   .stats,
   .sites {
     margin-top: 0.55rem;
-  }
-
-  h1 {
-    font-size: 1.15rem;
-  }
-
-  nav {
-    width: 100%;
-  }
-
-  nav button {
-    flex: auto;
-    padding-inline: 0.25rem;
-    font-size: 0.85rem;
   }
 
   :where(.toolbar) .tools {
@@ -103,7 +66,6 @@
   }
 
   .toolbar,
-  nav,
   .tools {
     gap: 0.25rem;
   }

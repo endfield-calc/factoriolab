@@ -4,16 +4,53 @@ import { Store } from '~/state/store';
 import { applyBackgroundLightness, applyHue } from '~/utils/color';
 import { log } from '~/utils/log';
 import { spread } from '~/utils/object';
-import { storedSignal, storeValue } from '~/utils/stored-signal';
+import { getStoredValue, storeValue } from '~/utils/stored-signal';
 
 import { StepDetailSection } from '../objectives/step-detail-section';
-import { initialPreferencesState, PreferencesState } from './preferences-state';
+import { ColumnKey, initialColumnsState } from './columns-state';
+import {
+  initialLanguage,
+  initialPreferencesState,
+  PreferencesState,
+} from './preferences-state';
+
+function readPreferences(stored: string): Partial<PreferencesState> {
+  const value = JSON.parse(stored) as Partial<PreferencesState>;
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error('Invalid preferences');
+  if (typeof value.language === 'string')
+    value.language = initialLanguage(true, value.language);
+  else delete value.language;
+
+  // An invalid slider value should affect only that slider, never the
+  // language, named saves or other settings in the same entry.
+  const limits = { hue: 360, chroma: 200, backgroundLightness: 100 };
+  for (const key of Object.keys(limits) as (keyof typeof limits)[]) {
+    const n = value[key];
+    if (n === undefined || !Number.isFinite(n) || n < 0 || n > limits[key])
+      delete value[key];
+  }
+
+  if (value.columns && typeof value.columns === 'object') {
+    for (const key of Object.keys(initialColumnsState) as ColumnKey[]) {
+      const column = value.columns[key];
+      if (!column || typeof column !== 'object') {
+        value.columns[key] = initialColumnsState[key];
+        continue;
+      }
+      const defaults = initialColumnsState[key];
+      if (typeof column.show !== 'boolean') column.show = defaults.show;
+      const p = column.precision;
+      if (p !== null && (!Number.isInteger(p) || p < 0 || p > 100))
+        column.precision = defaults.precision;
+    }
+  } else delete value.columns;
+  return value;
+}
 
 @Service()
 export class PreferencesStore extends Store<PreferencesState> {
   private readonly document = inject(DOCUMENT);
-
-  readonly stored = storedSignal('preferences');
 
   readonly bypassLanding = this.select('bypassLanding');
   readonly columns = this.select('columns');
@@ -33,20 +70,32 @@ export class PreferencesStore extends Store<PreferencesState> {
   readonly glpkAlgorithm = this.select('glpkAlgorithm');
 
   constructor() {
-    super(initialPreferencesState, ['states', 'flowSettings']);
-    const stored = this.stored();
+    super(initialPreferencesState, [
+      'states',
+      'flowSettings',
+      'columns',
+      'sections',
+    ]);
+    const stored = getStoredValue('preferences');
     if (stored) {
       try {
-        const storedState = JSON.parse(stored) as PreferencesState;
-        this.load(storedState);
+        this.load(readPreferences(stored));
       } catch (ex) {
         console.warn('Failed to parse stored preferences', ex);
       }
     }
 
-    effect(() => {
-      storeValue('preferences', JSON.stringify(this.state()));
-    });
+    // Opening a plan must not rewrite a saved profile, especially if reading
+    // it failed. Only persist changes to the preferences themselves.
+    if (stored !== undefined) {
+      let previous = this.state();
+      effect(() => {
+        const state = this.state();
+        if (state === previous) return;
+        previous = state;
+        storeValue('preferences', JSON.stringify(state));
+      });
+    }
 
     effect(() => {
       const theme = this.theme();

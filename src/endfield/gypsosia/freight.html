@@ -1,0 +1,68 @@
+@let l = ui();
+@let g = goals();
+@let b = ledger();
+@let n = routes().length;
+<div class="summary gap-x-3 gap-y-1 flex flex-wrap items-center">
+  <div class="gap-2 flex items-center">
+    <fa-icon class="text-brand-400" [icon]="truck" />
+    <strong>{{ l.t('freight') }}</strong>
+    <b>{{ l.t('fleetUse', { used: n, total: g.trucks }) }}</b>
+  </div>
+  @if (n) {
+    <span>{{ l.t('slotUse', { used: b.slots, total: b.capacity }) }}</span>
+    <span>{{ l.t('freightRate', { n: l.number(b.freight) }) }}</span>
+  } @else {
+    <span>{{
+      l.t(
+        !g.trucks ? 'trucksOff' : g.sites.length === 1 ? 'oneSite' : 'localOnly'
+      )
+    }}</span>
+  }
+  <button type="button" class="link ms-auto" (click)="limits.emit()">
+    {{ l.t('resourceLimits') }}
+  </button>
+</div>
+@if (n) {
+  <ul class="shipments">
+    @for (r of visible(); track r.truck) {
+      <li class="route" [attr.data-truck]="r.truck">
+        <span class="text-gray-300">{{
+          l.t('truckNumber', { n: r.truck })
+        }}</span>
+        <span class="gap-2 flex items-center">
+          {{ l.site(r.from) }}
+          <fa-icon class="text-brand-400" [icon]="arrow" />
+          {{ l.site(r.to) }}
+        </span>
+        <span class="cargo gap-x-2 flex flex-wrap items-center">
+          <span
+            class="tile"
+            [style.background-position]="l.tile(r.item)"
+          ></span>
+          {{ l.item(r.item) }} <b>{{ l.rate(r.item, r.rate) }}</b>
+        </span>
+        <span class="slots">{{
+          l.t('slotUse', { used: r.slots, total: r.capacity })
+        }}</span>
+      </li>
+    }
+  </ul>
+  <div class="foot gap-x-4 flex flex-wrap">
+    @if (n > 2) {
+      <button
+        type="button"
+        class="link"
+        [attr.aria-expanded]="expanded()"
+        (click)="expanded.set(!expanded())"
+      >
+        {{ expanded() ? l.t('fewerTrucks') : l.t('moreTrucks', { n: n - 2 }) }}
+      </button>
+    }
+    <span>{{
+      l.t('vehicleNote', {
+        n: l.data.trade.slotSize,
+        seconds: l.data.trade.seconds,
+      })
+    }}</span>
+  </div>
+}

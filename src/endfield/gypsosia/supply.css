@@ -1,0 +1,240 @@
+:host {
+  display: block;
+  container-type: inline-size;
+  margin-top: 1rem;
+  min-width: 0;
+}
+
+details {
+  border-top: 1px solid var(--edge);
+}
+
+details:last-of-type {
+  border-bottom: 1px solid var(--edge);
+}
+
+summary,
+.housing,
+.thing {
+  display: flex;
+  gap: 0.25rem 1rem;
+  align-items: center;
+}
+
+summary {
+  flex-wrap: wrap;
+  padding: 0.75rem;
+  list-style: none;
+  cursor: pointer;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary:hover {
+  background: var(--color-gray-700);
+}
+
+details[open] summary {
+  background: var(--panel);
+}
+
+details[open] summary fa-icon {
+  transform: rotate(90deg);
+}
+
+.spare {
+  color: var(--highlight);
+}
+
+summary strong {
+  min-width: 7rem;
+  font-weight: 600;
+}
+
+summary b {
+  margin-inline-start: 0.5rem;
+  font-weight: 500;
+}
+
+.dust {
+  margin-inline-start: auto;
+}
+
+.district {
+  padding: 0 1rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+.housing {
+  flex-wrap: wrap;
+  padding-block: 0.75rem;
+  color: var(--less);
+}
+
+.housing strong {
+  margin-inline-end: 0.5rem;
+  color: var(--color-gray-50);
+}
+
+.stock {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: start;
+}
+
+.scroll {
+  flex: 1.1 1 30rem;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+th,
+td {
+  white-space: nowrap;
+}
+
+.thing {
+  gap: 0.5rem;
+}
+
+.tile {
+  flex: none;
+  background: var(--atlas) no-repeat;
+  background-size: 3200% 100%;
+  width: 2rem;
+  height: 2rem;
+}
+
+.growth {
+  flex: 1 1 21rem;
+  min-width: 0;
+}
+
+.growth > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 0.5rem;
+  align-items: center;
+  padding-block: 0.5rem;
+}
+
+.growth > div + div {
+  border-top: 1px solid var(--edge);
+}
+
+.growth > div > span,
+.growth small {
+  grid-column: 1/-1;
+  color: var(--less);
+}
+
+.compact {
+  display: none;
+}
+
+.growth span span {
+  display: inline-block;
+  color: var(--color-gray-50);
+}
+
+button {
+  grid-area: 1/2;
+}
+
+p {
+  margin-top: 0.5rem;
+  color: var(--less);
+  font-size: 0.875rem;
+}
+
+@container (width <= 48rem) {
+  .district,
+  summary {
+    padding-inline: 0.5rem;
+    font-size: 0.875rem;
+  }
+
+  summary {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0.25rem 0.5rem;
+    padding-block: 0.5rem;
+  }
+
+  summary strong {
+    grid-area: 1/2;
+    min-width: 0;
+  }
+
+  summary span {
+    grid-column: 2/-1;
+  }
+
+  .dust {
+    grid-area: 1/3;
+  }
+
+  .tile {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+}
+
+@container (width <= 40rem) {
+  table,
+  tbody {
+    display: block;
+  }
+
+  thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 0.625rem;
+    align-items: center;
+    border-bottom: 1px solid var(--edge);
+    padding: 0.5rem;
+  }
+
+  tr::after {
+    flex-basis: 100%;
+    order: 1;
+    content: '';
+  }
+
+  td {
+    order: 2;
+    border: 0;
+    padding: 0.125rem 0 0;
+    height: auto;
+  }
+
+  td:first-child,
+  td:last-child {
+    order: 0;
+    padding: 0;
+    font-weight: 600;
+  }
+
+  td:last-child {
+    margin-inline-start: auto;
+  }
+
+  .compact {
+    display: inline;
+    margin-inline-end: 0.25rem;
+    color: var(--less);
+    font-weight: 400;
+  }
+}

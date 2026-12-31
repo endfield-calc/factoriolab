@@ -1,0 +1,113 @@
+.stack {
+  background: var(--panel);
+}
+
+.branch + .branch {
+  border-top: 1px solid var(--edge);
+}
+
+.branch summary {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding: 11px 12px;
+  font-size: 0.94rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.branch summary span {
+  display: flex;
+  align-items: center;
+}
+
+.branch summary::before {
+  border-left: 7px solid var(--highlight);
+  border-block: 5px solid transparent;
+  content: '';
+}
+
+.branch[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.branch summary::marker,
+.branch fa-icon,
+.branch summary b {
+  color: var(--highlight);
+}
+
+.branch summary fa-icon {
+  margin-right: 6px;
+}
+
+.branch summary b {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.branch ol {
+  margin: 0 12px 0 18px;
+  border-left: 1px solid var(--outline);
+  padding-left: 9px;
+}
+
+.branch li {
+  display: flex;
+  position: relative;
+  gap: 10px;
+  align-items: center;
+  border-top: 1px solid var(--edge);
+  padding: 9px 0 9px 8px;
+  font-size: 0.92rem;
+}
+
+.branch li::before {
+  position: absolute;
+  bottom: 50%;
+  left: -8px;
+  border-bottom: 1px solid var(--outline);
+  border-left: 1px solid var(--outline);
+  width: 8px;
+  height: 14px;
+  content: '';
+}
+
+.branch li b {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.branch li fa-icon,
+.branch li .tile {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  font-size: 1.32rem;
+}
+
+.branch small,
+.stack .key {
+  line-height: 1.35;
+  color: var(--less);
+  font-size: 0.78rem;
+}
+
+.branch small {
+  display: block;
+}
+
+.branch strong small {
+  display: inline;
+  color: var(--highlight);
+}
+
+.stack .key {
+  padding: 12px;
+  text-align: left;
+}
+
+.english .branch li,
+.english .branch summary {
+  font-size: 0.82rem;
+}

@@ -9,17 +9,39 @@ import {
   linkedSignal,
   OnDestroy,
   OnInit,
+  output,
   signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute } from '@angular/router';
+import {
+  faArrowLeft,
+  faArrowRightArrowLeft,
+  faArrowRotateLeft,
+  faCoins,
+  faDatabase,
+  faFloppyDisk,
+  faFolderOpen,
+  faIndustry,
+  faPlus,
+  faShareNodes,
+  faTruck,
+  faWarehouse,
+} from '@fortawesome/free-solid-svg-icons';
 
+import { AccordionModule } from '~/components/accordion/accordion-module';
+import { Button } from '~/components/button/button';
+import { FormField } from '~/components/form-field/form-field';
+import { Select } from '~/components/select/select';
+import type { TabData } from '~/components/tabs/tab-data';
+import { Tabs } from '~/components/tabs/tabs';
 import { PreferencesStore } from '~/state/preferences/preferences-store';
 import { Compression } from '~/state/router/compression';
 import { Translate } from '~/translate/translate';
 
 import { type Balance, budget, roles } from './budget';
+import { LimitField } from './limit-field';
 import {
   activeHomes,
   available,
@@ -29,6 +51,7 @@ import {
   housingCapacity,
   limitedMachines,
   type Name,
+  observedLimits,
   type Plan,
   planSize,
   type Reading,
@@ -37,10 +60,12 @@ import {
   type Route,
   throughput,
 } from './model';
-import { injectCalculatorLink } from './navigation';
+import { goalsPrefix, manualPrefix } from './navigation';
 import { runOptimization } from './optimizer-client';
 import { Quantity } from './quantity';
-import { assertPlan, restorePlan } from './validate';
+import { RegionWorkspace } from './region-workspace';
+import { researchPercent, researchPopulation } from './research';
+import { assertPlan } from './validate';
 
 type Panel = 'production' | 'warehouse' | 'routes' | 'economy' | 'recipes';
 type Change = (plan: Plan) => void;
@@ -52,7 +77,7 @@ interface Ingredient {
   estimated: boolean;
   inputs: Ingredient[];
 }
-const storageKey = 'aef.gypsosia.v1';
+const storageKey = 'aef.gypsosia.manual.v3';
 
 @Component({
   selector: 'lab-gypsosia-editor',
@@ -62,7 +87,18 @@ const storageKey = 'aef.gypsosia.v1';
     '(focusout)': 'endEdit()',
     '[attr.inert]': 'restoring() ? "" : null',
   },
-  imports: [RouterLink, FormsModule, NgTemplateOutlet, Quantity],
+  imports: [
+    FormsModule,
+    NgTemplateOutlet,
+    AccordionModule,
+    Button,
+    FormField,
+    Select,
+    Tabs,
+    Quantity,
+    LimitField,
+    RegionWorkspace,
+  ],
   templateUrl: './editor.html',
   styleUrls: [
     './editor.css',
@@ -76,10 +112,13 @@ const storageKey = 'aef.gypsosia.v1';
 })
 export class Editor implements OnInit, OnDestroy {
   readonly data = input.required<Region>();
+  readonly initial = input<Plan>();
+  readonly transferNote = input('');
+  protected readonly transferred = signal<Plan | undefined>(undefined);
+  readonly leave = output();
   private readonly translate = inject(Translate);
   private readonly prefs = inject(PreferencesStore);
   private readonly route = inject(ActivatedRoute);
-  protected readonly back = injectCalculatorLink();
   private readonly destroyRef = inject(DestroyRef);
   private navigation = 0;
   private sharing = 0;
@@ -90,10 +129,6 @@ export class Editor implements OnInit, OnDestroy {
   protected readonly restoring = signal(false);
   protected readonly expanded = window.matchMedia('(min-width: 781px)').matches;
   protected readonly chinese = computed(() => this.prefs.language() === 'zh');
-
-  protected toggleLanguage(): void {
-    this.prefs.apply({ language: this.chinese() ? 'en' : 'zh' });
-  }
 
   // Group keystrokes in a single numeric field into one undo operation.
   protected beginEdit(event: FocusEvent): void {
@@ -109,18 +144,30 @@ export class Editor implements OnInit, OnDestroy {
   protected readonly plan = linkedSignal(() => this.data().presets[0].plan);
   protected readonly focus = linkedSignal(() => this.data().presets[0].focus);
   protected readonly preset = linkedSignal(() => this.data().presets[0].id);
+  protected readonly presetOptions = computed(() =>
+    this.data().presets.map((p) => ({ label: this.name(p.name), value: p.id })),
+  );
   protected readonly sample = computed(() =>
     this.data().presets.find((p) => p.id === this.preset()),
   );
   protected readonly selected = signal('salve');
   protected readonly panel = signal<Panel>('production');
-  protected readonly panels: Panel[] = [
-    'production',
-    'warehouse',
-    'routes',
-    'economy',
-    'recipes',
+  protected readonly panels: TabData<Panel>[] = [
+    { label: 'gy.production', value: 'production', faIcon: faIndustry },
+    { label: 'gy.warehouse', value: 'warehouse', faIcon: faWarehouse },
+    { label: 'gy.routes', value: 'routes', faIcon: faTruck },
+    { label: 'gy.economy', value: 'economy', faIcon: faCoins },
+    { label: 'gy.recipes', value: 'recipes', faIcon: faDatabase },
   ];
+  protected readonly icons = {
+    faArrowLeft,
+    faArrowRightArrowLeft,
+    faArrowRotateLeft,
+    faFloppyDisk,
+    faFolderOpen,
+    faPlus,
+    faShareNodes,
+  };
   protected readonly roles = roles;
   protected readonly entries = Object.entries<number>;
   private readonly formatter = new Intl.NumberFormat('en-US', {
@@ -132,7 +179,11 @@ export class Editor implements OnInit, OnDestroy {
     'price',
     'purchase',
   ] as const;
-  protected readonly formulaKeys = ['seconds', 'quantity', 'jobs'] as const;
+  protected readonly formulaKeys = computed(() =>
+    this.formula().research
+      ? (['jobs'] as const)
+      : (['seconds', 'quantity', 'jobs'] as const),
+  );
   protected readonly site = computed(() => this.locations()[this.focus()]);
   protected readonly district = computed(() => this.plan().sites[this.focus()]);
   protected readonly summary = computed(() => budget(this.data(), this.plan()));
@@ -178,13 +229,25 @@ export class Editor implements OnInit, OnDestroy {
   protected readonly residentGoods = computed(() =>
     this.data().items.filter((i) => i.kind === 'resident'),
   );
+  protected readonly residents = computed(() =>
+    researchPopulation(this.plan()),
+  );
+  protected readonly research = computed(() =>
+    researchPercent(this.data(), this.residents(), this.plan().researchLevel),
+  );
+  protected readonly labCount = computed(() =>
+    Object.values(this.plan().sites).reduce(
+      (total, d) => total + (d.machines['component'] ?? 0),
+      0,
+    ),
+  );
   protected readonly readings = computed<Reading[]>(() => {
     const here = this.current();
     const live = {
       source: '',
       site: this.focus(),
       researchSpeed: here.lines['component'].count
-        ? this.district().researchSpeed
+        ? this.research() / 100
         : undefined,
       balance: this.number(this.plan().treasury.balance),
       income: this.number(this.summary().income),
@@ -311,11 +374,12 @@ export class Editor implements OnInit, OnDestroy {
   );
   protected readonly limits = computed(() => {
     const site = this.site();
+    const observed = observedLimits(site);
     return limitedMachines(this.data(), site).map((id) => {
       const plots = (site.plots ?? []).filter((p) => p.machine === id);
       const count = this.current().facilities[id];
       const limit = this.district().facilityLimits?.[id];
-      const proposal = plots.reduce((n, p) => n + p.limit, 0);
+      const proposal = observed[id] ?? 0;
       const research = this.data().recipes.some(
         (f) => f.research && f.machine === id,
       );
@@ -435,23 +499,44 @@ export class Editor implements OnInit, OnDestroy {
     if (navigation > 1) {
       this.example(this.data().presets[0].id);
     }
+    if (fragment?.startsWith(goalsPrefix)) fragment = null;
+    const initial = fragment?.startsWith(manualPrefix)
+      ? undefined
+      : this.initial();
+    this.transferred.set(undefined);
+    if (initial) {
+      const active = this.data().sites.find(({ id }) => {
+        const d = initial.sites[id];
+        return (
+          Object.values(d.machines).some(Boolean) ||
+          Object.values(d.homes ?? {}).some(Boolean) ||
+          Object.values(d.reserved).some(Boolean)
+        );
+      });
+      this.plan.set(structuredClone(initial));
+      this.transferred.set(this.plan());
+      this.focus.set(active?.id ?? this.data().presets[0].focus);
+      this.preset.set('');
+    }
     try {
       const saved = localStorage.getItem(storageKey);
       this.saved.set(saved !== null);
-      if (saved && !fragment && !this.read(saved))
-        this.notice.set('recalculated');
+      if (saved !== null && !fragment && !initial) this.read(saved);
     } catch {
       this.notice.set('badSave');
     }
-    if (!fragment) return;
+    if (!fragment || initial) return;
     this.restoring.set(true);
     this.busy.set(true);
     try {
-      if (!fragment.startsWith('gp1-') || fragment.length > 12000)
+      if (!fragment.startsWith(manualPrefix) || fragment.length > 12000)
         throw new Error('Invalid preview link');
-      const raw = await this.compression.inflate(fragment.slice(4));
+      const raw = await this.compression.inflate(
+        fragment.slice(manualPrefix.length),
+      );
       if (this.navigation !== navigation) return;
-      this.notice.set(this.read(raw) ? 'received' : 'recalculated');
+      this.read(raw);
+      this.notice.set('received');
     } catch {
       if (this.navigation === navigation) this.notice.set('badShare');
     } finally {
@@ -467,25 +552,21 @@ export class Editor implements OnInit, OnDestroy {
     this.job?.abort();
   }
 
-  /** Untagged v1 saves remain readable. Warn before relying on new rates. */
-  private read(raw: string, remember = false): boolean {
-    const {
-      plan: value,
-      focus,
-      version,
-    } = JSON.parse(raw) as {
+  private read(raw: string, remember = false): void {
+    const { plan, focus, version } = JSON.parse(raw) as {
       plan: unknown;
       focus: string;
-      version?: unknown;
+      version: unknown;
     };
-    const plan = restorePlan(this.data(), value, version);
+    if (version !== this.data().version)
+      throw new Error('Preview data changed');
+    assertPlan(this.data(), plan);
     if (!this.data().sites.some((s) => s.id === focus))
       throw new Error('Unknown settlement');
     if (remember) this.remember();
     this.focus.set(focus);
     this.preset.set('');
     this.plan.set(plan);
-    return version === this.data().version;
   }
   private serialize(): string {
     assertPlan(this.data(), this.plan());
@@ -506,8 +587,8 @@ export class Editor implements OnInit, OnDestroy {
   }
   protected load(): void {
     try {
-      const matches = this.read(localStorage.getItem(storageKey) ?? '', true);
-      this.notice.set(matches ? 'loaded' : 'recalculated');
+      this.read(localStorage.getItem(storageKey) ?? '', true);
+      this.notice.set('loaded');
     } catch {
       this.notice.set('badSave');
     }
@@ -524,7 +605,7 @@ export class Editor implements OnInit, OnDestroy {
     try {
       const raw = this.serialize();
       const url = new URL('aef/gypsosia', document.baseURI);
-      url.hash = 'gp1-' + (await this.compression.deflate(raw));
+      url.hash = manualPrefix + (await this.compression.deflate(raw));
       if (!current()) return;
       try {
         await navigator.clipboard.writeText(url.href);
@@ -625,8 +706,9 @@ export class Editor implements OnInit, OnDestroy {
       (d.idle ??= {})[id] = Math.min(n, d.machines[id] ?? 0);
     });
   }
-  protected setSpeed(n: number): void {
-    this.edit((p) => (p.sites[this.focus()].researchSpeed = n));
+  protected setResearchLevel(n: number): void {
+    if (n !== this.plan().researchLevel)
+      this.edit((p) => (p.researchLevel = n));
   }
   protected efficiency(id: string, n: number): void {
     this.edit((p) => ((p.sites[this.focus()].plotEfficiency ??= {})[id] = n));
@@ -675,6 +757,16 @@ export class Editor implements OnInit, OnDestroy {
       else (d.facilityLimits ??= {})[machine] = limit;
     });
   }
+  protected setResourceLimit(item: string, limit?: number): void {
+    this.edit((p) => {
+      const d = p.sites[this.focus()];
+      if (limit === undefined) {
+        delete d.resourceLimits?.[item];
+        if (d.resourceLimits && !Object.keys(d.resourceLimits).length)
+          delete d.resourceLimits;
+      } else (d.resourceLimits ??= {})[item] = limit;
+    });
+  }
   protected addHomes(level: number): void {
     const needs = this.data().housing.levels[level].demand;
     this.edit((p) => {
@@ -690,8 +782,9 @@ export class Editor implements OnInit, OnDestroy {
     key: 'quantity' | 'seconds' | 'jobs' | 'inputs' | 'role',
     n: number | Role,
     input?: string,
-    formula = this.formula(),
   ): void {
+    const formula = this.formula();
+    if (formula.research && key !== 'jobs' && key !== 'role') return;
     const { item, seconds, quantity, jobs, inputs, role } = formula;
     this.edit((p) => {
       const value = { seconds, quantity, jobs, inputs: { ...inputs }, role };

@@ -1,6 +1,6 @@
 :host {
   display: block;
-  font-size: 0.925rem;
+  height: 100%;
   font-variant-numeric: tabular-nums;
 
   --border: var(--color-gray-600);
@@ -8,10 +8,14 @@
   --accent: var(--color-brand-400);
 }
 
-.bar,
+.review {
+  container-type: inline-size;
+  flex-grow: 1;
+  min-width: 0;
+}
+
 .toolbar,
 .tools,
-nav,
 .issues,
 .heading,
 .row,
@@ -31,31 +35,9 @@ h2 {
   align-items: center;
 }
 
-.bar {
-  gap: 1rem;
-  border-bottom: 2px solid var(--accent);
-  background: var(--paper);
-  padding: 0.75rem max(1rem, (100% - 80rem)/2);
-}
-
-main {
-  margin: auto;
-  padding: 0 1rem;
-  max-width: 82rem;
-}
-
-h1,
-h2 {
-  font-weight: 700;
-}
-
-h1 {
-  margin-right: auto;
-  font-size: 1.5rem;
-}
-
-h2 {
-  font-size: 1.12rem;
+.detail h2,
+.heading h2 {
+  font-size: 1.25rem;
 }
 
 small {
@@ -64,24 +46,19 @@ small {
   font-weight: 400;
 }
 
-h1 small,
 a,
 .gain {
   color: var(--accent);
-}
-
-h1 small {
-  font-size: 0.85rem;
 }
 
 a:hover {
   text-decoration: underline;
 }
 
-button {
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  background: var(--color-gray-900);
+button:not([labbutton]) {
+  border: 1px solid var(--color-gray-700);
+  border-radius: var(--radius-xs);
+  background: var(--color-ground-950);
   padding: 0.4rem 0.8rem;
   min-height: 2.25rem;
   cursor: pointer;
@@ -98,15 +75,8 @@ select.input {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1px;
-  margin-top: 1rem;
+  margin-top: 0.75rem;
   background: var(--border);
-}
-
-nav button {
-  border: 0;
-  border-bottom: 3px solid transparent;
-  background: none;
-  font-size: 1rem;
 }
 
 .stats button,
@@ -117,14 +87,17 @@ nav button {
   border: 0;
   border-radius: 0;
   background: var(--paper);
-  padding: 1rem;
+  padding: 0.75rem;
+  min-width: 0;
   text-align: start;
+  overflow-wrap: anywhere;
 }
 
 .stats strong {
   display: block;
   line-height: 1.15;
-  font-size: 1.5rem;
+  color: var(--accent);
+  font-size: 1.25rem;
 }
 
 .target-note {
@@ -142,15 +115,8 @@ i {
   vertical-align: middle;
 }
 
-.stats i,
-.detail :where(h2) i {
-  width: 2.65rem;
-  height: 2.65rem;
-}
-
 p,
-.note,
-footer {
+.note {
   line-height: 1.65;
   color: var(--color-gray-300);
 }
@@ -163,9 +129,8 @@ footer {
   margin-block: 0.8rem;
 }
 
-.note,
-footer {
-  font-size: 0.85rem;
+.note {
+  font-size: 0.875rem;
 }
 
 .toolbar,
@@ -191,9 +156,7 @@ summary:hover {
 }
 
 .toolbar {
-  margin-top: 0.6rem;
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 0.5rem;
+  margin-block: 0.75rem 0.25rem;
 }
 
 .message {
@@ -226,7 +189,8 @@ summary:hover {
   font-size: 0.85rem;
 }
 
-.warn {
+.warn,
+.stats .warn strong {
   color: var(--color-complement-400);
 }
 
@@ -338,6 +302,10 @@ td .field {
   gap: 1rem;
 }
 
+.catalog > div {
+  min-width: 0;
+}
+
 .catalog .detail:first-child {
   margin-top: 0;
 }
@@ -347,30 +315,8 @@ td .field {
   align-content: start;
 }
 
-footer {
-  margin-top: 1rem;
-  border-top: 1px solid var(--border);
-  padding: 1rem 0;
-}
-
-button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-button:not(:disabled):hover,
-button[aria-pressed='true'] {
+button:not([labbutton]):hover,
+button:not([labbutton])[aria-pressed='true'] {
   border-color: var(--accent);
   color: var(--accent);
-}
-
-button.primary,
-button.primary:hover {
-  background: var(--accent);
-  color: var(--color-gray-950);
-  font-weight: bold;
-}
-
-button.primary:hover {
-  filter: brightness(1.08);
 }

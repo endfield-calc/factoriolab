@@ -26,14 +26,14 @@
   ></button>
   <div class="flex gap-px">
     <a
-      [routerLink]="['/', settingsStore.modId()]"
+      [routerLink]="home() ?? ['/', settingsStore.modId() ?? gameInfo().modId]"
       labButton
       [text]="gameInfo().label"
       iconType="system"
       [icon]="game()"
       size="large"
       [border]="false"
-      labTooltip="header.resetTooltip"
+      [labTooltip]="home() ? 'gy.back' : 'header.resetTooltip'"
     ></a>
   </div>
   <button

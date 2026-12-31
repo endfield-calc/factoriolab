@@ -32,7 +32,7 @@ export class App {
 
   constructor() {
     effect(() => {
-      const config = this.release.config.value();
+      const config = this.release.info();
       if (config?.version) this.log('version', config.version);
     });
 

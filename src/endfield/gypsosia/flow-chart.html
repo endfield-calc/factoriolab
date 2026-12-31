@@ -1,0 +1,378 @@
+@let l = ui();
+@if ((detailed() && mode() === 'wide') || layout()) {
+  <div class="mb-2 gap-1 flex flex-wrap items-center">
+    @if (mode() === 'wide') {
+      <lab-checkbox
+        label="autoGy.showDetails"
+        [value]="detailed()"
+        (valueChange)="detailed.set(!!$event)"
+      />
+    }
+    @if (layout()) {
+      <div class="tools gap-1 sm:gap-2 ms-auto flex">
+        <button
+          type="button"
+          labButton
+          [faIcon]="icons.faArrowsToCircle"
+          [attr.aria-label]="l.t('fit')"
+          [title]="l.t('fit')"
+          (click)="adjust(0)"
+        ></button>
+        <button
+          type="button"
+          labButton
+          [faIcon]="icons.faMagnifyingGlassMinus"
+          [attr.aria-label]="l.t('zoomOut')"
+          [title]="l.t('zoomOut')"
+          (click)="adjust(1 / 1.2)"
+          [disabled]="zoom() <= 0.25"
+        ></button>
+        <button
+          type="button"
+          labButton
+          [faIcon]="icons.faMagnifyingGlassPlus"
+          [attr.aria-label]="l.t('zoomIn')"
+          [title]="l.t('zoomIn')"
+          (click)="adjust(1.2)"
+          [disabled]="zoom() >= 16"
+        ></button>
+      </div>
+    }
+  </div>
+}
+<div
+  class="frame"
+  [class.overview]="overview()"
+  [class.vertical]="vertical()"
+  [class.english]="!l.zh"
+  [class.stack]="stacked()"
+>
+  <div
+    class="viewport"
+    #viewport
+    role="region"
+    [attr.aria-label]="l.t('flow')"
+    tabindex="0"
+  >
+    @if (overview()) {
+      @defer (on immediate) {
+        <lab-flow
+          [diagram]="diagram()"
+          (nodeSelected)="select($event)"
+          (renderFailed)="detailed.set(true)"
+        >
+          <lab-checkbox
+            label="autoGy.showDetails"
+            [value]="detailed()"
+            (valueChange)="detailed.set(!!$event)"
+          />
+        </lab-flow>
+      } @placeholder {
+        <p role="status">{{ l.t('drawing') }}</p>
+      } @error {
+        <p role="alert">
+          {{ l.t('graphError') }}
+          <button
+            type="button"
+            labButton
+            text="autoGy.showDetails"
+            (click)="detailed.set(true)"
+          ></button>
+        </p>
+      }
+    } @else if (stacked()) {
+      @for (branch of branches(); track branch.node.id; let first = $first) {
+        @let root = branch.node;
+        <details class="branch" [open]="first || root.kind !== 'housing'">
+          <summary [attr.data-step]="root.id">
+            <span>
+              <fa-icon [icon]="icons.faCircleCheck" />
+              {{ l.item(root.item) }} ·
+              {{
+                root.item === 'component' ? l.t('target') : l.site(root.site)
+              }}
+            </span>
+            <b>{{
+              root.kind === 'housing'
+                ? '× ' + root.amount
+                : l.rate(root.item, root.amount)
+            }}</b>
+          </summary>
+          <ol>
+            @for (row of branch.inputs; track $index) {
+              @let n = row.node;
+              <li
+                [style.margin-inline-start.px]="row.level * 12"
+                [attr.data-step]="n.id"
+              >
+                @if (n.freight) {
+                  <fa-icon [icon]="icons.faTruck" />
+                } @else if (n.kind === 'residents') {
+                  <fa-icon [icon]="icons.faPeopleGroup" />
+                } @else {
+                  <span
+                    class="tile"
+                    [style.background-position]="l.tile(n.item)"
+                  ></span>
+                }
+                <div>
+                  <strong>
+                    {{ l.item(row.item === 'earners' ? row.item : n.item) }}
+                    @if (n.kind === 'housing') {
+                      × {{ n.amount }}
+                    }
+                    @if (row.repeated) {
+                      <small>{{ l.t('shared') }}</small>
+                    }
+                  </strong>
+                  @if (n.line; as line) {
+                    <small
+                      >{{ l.site(n.site) }} ·
+                      {{ l.machine(line.recipe.machine) }} ×
+                      {{ line.count }}</small
+                    >
+                  } @else if (n.freight; as f) {
+                    <small
+                      >{{ l.site(f.from) }} → {{ l.site(f.to) }} ·
+                      {{
+                        l.t('load', { trucks: f.trucks, slots: f.slots })
+                      }}</small
+                    >
+                  } @else if (
+                    n.kind === 'housing' && row.item !== 'population'
+                  ) {
+                    <small>{{ l.site(n.site) }} · {{ l.item(row.item) }}</small>
+                  } @else {
+                    <small>{{ l.site(n.site) }}</small>
+                  }
+                </div>
+                <b>{{ l.rate(row.item, row.amount) }}</b>
+              </li>
+            } @empty {
+              <li>{{ l.t('enough') }}</li>
+            }
+          </ol>
+        </details>
+      }
+      <p class="key">{{ l.t('branchNote') }}</p>
+    } @else if (layout(); as a) {
+      <svg
+        #canvas
+        class="canvas"
+        [attr.viewBox]="'0 0 ' + a.width + ' ' + a.height"
+        [attr.aria-label]="l.t('flow')"
+      >
+        <g>
+          <foreignObject [attr.width]="a.width" [attr.height]="a.height">
+            <div class="stage" [class.compact]="!a.simple">
+              <svg
+                class="wires"
+                [attr.width]="a.width"
+                [attr.height]="a.height"
+                aria-hidden="true"
+              >
+                <defs>
+                  <marker
+                    id="gy-arrow"
+                    markerWidth="9"
+                    markerHeight="11"
+                    refX="8"
+                    refY="5.5"
+                    markerUnits="userSpaceOnUse"
+                    orient="auto"
+                  >
+                    <path d="M0 0 L9 5.5 L0 11 Z" fill="currentColor" />
+                  </marker>
+                </defs>
+                @for (w of a.wires; track $index) {
+                  <path
+                    [attr.d]="w.path"
+                    class="wire"
+                    [class.dim]="
+                      selected() &&
+                      w.edge.to !== selected() &&
+                      w.edge.from !== selected()
+                    "
+                    marker-end="url(#gy-arrow)"
+                  >
+                    <title>
+                      {{ l.item(w.edge.item) }} ·
+                      {{ l.rate(w.edge.item, w.edge.amount) }}
+                    </title>
+                  </path>
+                }
+              </svg>
+              @for (tag of a.transport; track $index) {
+                <div
+                  class="truck"
+                  [style.left.px]="tag.x"
+                  [style.top.px]="tag.y"
+                >
+                  <fa-icon [icon]="icons.faTruck" />
+                  <span>{{
+                    l.t('load', {
+                      trucks: tag.freight.trucks,
+                      slots: tag.freight.slots,
+                    })
+                  }}</span>
+                </div>
+              }
+              @for (position of a.nodes; track position.node.id) {
+                @let n = position.node;
+                @let done =
+                  n.kind === 'delivery' ||
+                  n.kind === 'people' ||
+                  n.kind === 'homes' ||
+                  n.kind === 'income';
+                <button
+                  type="button"
+                  class="card"
+                  [class.done]="done"
+                  [class.dim]="!connected(n.id) && !a.simple"
+                  [class.selected]="n.id === selected()"
+                  [attr.aria-pressed]="n.id === selected()"
+                  [attr.data-step]="n.id"
+                  [style.left.px]="position.x"
+                  [style.top.px]="position.y"
+                  (click)="select(n.id)"
+                >
+                  @if (done) {
+                    <span class="destination"
+                      ><fa-icon [icon]="icons.faCircleCheck" />
+                      {{
+                        n.item === 'component' ? l.t('target') : l.site(n.site)
+                      }}</span
+                    >
+                    <span class="result">
+                      @if (n.kind === 'people') {
+                        <fa-icon [icon]="icons.faPeopleGroup" />
+                      } @else {
+                        <span
+                          class="tile"
+                          [style.background-position]="l.tile(n.item)"
+                        ></span>
+                      }
+                      <strong>{{ l.item(n.item) }}</strong>
+                      <b>{{ l.rate(n.item, n.amount) }}</b>
+                    </span>
+                  } @else {
+                    <span class="art">
+                      @if (n.freight) {
+                        <fa-icon [icon]="icons.faTruck" />
+                      } @else if (n.kind === 'residents') {
+                        <fa-icon [icon]="icons.faPeopleGroup" />
+                      } @else {
+                        <span
+                          class="tile"
+                          [style.background-position]="l.tile(n.item)"
+                        ></span>
+                      }
+                    </span>
+                    <span class="body">
+                      <strong
+                        ><span>{{ l.item(n.item) }}</span>
+                        @if (n.kind === 'housing') {
+                          <b>× {{ n.amount }}</b>
+                        } @else {
+                          <b>{{ l.rate(n.item, n.amount) }}</b>
+                        }
+                      </strong>
+                      @if (n.line; as line) {
+                        <span
+                          >{{ l.machine(line.recipe.machine) }} ×
+                          {{ line.count }}</span
+                        >
+                        <span class="pin"
+                          ><fa-icon [icon]="icons.faLocationDot" />
+                          {{ l.site(n.site) }}
+                          @if (line.recipe.research) {
+                            · {{ percent() }}%
+                          }
+                        </span>
+                      } @else if (n.freight; as load) {
+                        <span>{{
+                          l.t('load', {
+                            trucks: load.trucks,
+                            slots: load.slots,
+                          })
+                        }}</span>
+                        <span
+                          >{{ l.site(load.from) }} → {{ l.site(load.to) }}</span
+                        >
+                      } @else if (n.kind === 'housing') {
+                        <span>{{
+                          l.t('plannedPeople', { n: housed(n) })
+                        }}</span>
+                        <span class="pin"
+                          ><fa-icon [icon]="icons.faLocationDot" />
+                          {{ l.site(n.site) }}</span
+                        >
+                      } @else {
+                        <span>{{ l.t('allResidents') }}</span>
+                        <span>{{ l.t('workingIncluded') }}</span>
+                      }
+                    </span>
+                  }
+                </button>
+              }
+            </div>
+          </foreignObject>
+        </g>
+      </svg>
+    } @else {
+      <p role="status">{{ l.t(network.error() ? 'graphError' : 'drawing') }}</p>
+    }
+  </div>
+</div>
+@if (focused(); as n) {
+  <div class="selection">
+    <strong>{{ title(n) }}</strong>
+    @if (n.line; as line) {
+      <span
+        >{{ l.site(n.site) }} · {{ l.machine(line.recipe.machine) }} ×
+        {{ line.count }}
+        @if (line.recipe.research) {
+          · {{ percent() }}%
+        }
+      </span>
+    } @else if (n.freight; as load) {
+      <span
+        >{{ l.site(load.from) }} → {{ l.site(load.to) }} ·
+        {{ l.t('load', { trucks: load.trucks, slots: load.slots }) }}</span
+      >
+    } @else if (n.kind === 'housing') {
+      <span
+        >× {{ n.amount }} · {{ l.t('plannedPeople', { n: housed(n) }) }}</span
+      >
+    } @else {
+      <span>{{ l.site(n.site) }} · {{ l.rate(n.item, n.amount) }}</span>
+    }
+    @for (e of incoming(); track $index) {
+      <span
+        >{{ caption(e.from) }} → {{ l.item(e.item) }}
+        {{ l.rate(e.item, e.amount) }}</span
+      >
+    }
+    @for (e of outgoing(); track $index) {
+      <span
+        >{{ l.item(e.item) }} {{ l.rate(e.item, e.amount) }} →
+        {{ caption(e.to) }}</span
+      >
+    }
+    @if (n.line; as line) {
+      <a
+        [href]="l.source(line.recipe.source)"
+        target="_blank"
+        rel="noopener noreferrer"
+        >{{ line.recipe.source }}</a
+      >
+    }
+    <button
+      type="button"
+      [attr.aria-label]="l.t('close')"
+      (click)="selected.set('')"
+    >
+      <fa-icon [icon]="icons.faXmark" />
+    </button>
+  </div>
+}

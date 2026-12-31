@@ -16,7 +16,13 @@ import {
   Region,
   Route,
 } from './model';
-import { cycles, localNeeds, target } from './rates';
+import {
+  cycles,
+  limitedOutput,
+  localNeeds,
+  researchMultiplier,
+  target,
+} from './rates';
 
 export interface OptimizationResult {
   status: 'optimal' | 'feasible' | 'timeout' | 'infeasible' | 'error';
@@ -41,7 +47,12 @@ const roles = ['echoling', 'songseeker'] as const;
 const { job: jobCost, truck: truckCost, slot: slotCost } = planningWeights;
 
 function production(model: Model, data: Region, plan: Plan): Production[] {
-  const recipes = formulas(data, plan);
+  const research = researchMultiplier(data, plan);
+  // With no residents a standalone lab cannot improve any balance. Omit
+  // these columns before division in the bounds and balance lattice.
+  const recipes = formulas(data, plan).filter(
+    (f) => !f.research || research.nonzero(),
+  );
   const attached = new Map(data.machines.map((m) => [m.id, m.adjacent]));
   const result: Production[] = [];
   for (const site of data.sites) {
@@ -49,27 +60,30 @@ function production(model: Model, data: Region, plan: Plan): Production[] {
     // The only zero-job recipe is independent research. Its product cannot
     // travel, feed another recipe or unlock an annex. Bound free columns at
     // the minimum needed locally, including external supply and speed.
-    const upper = (f: Formula): number => {
+    const upper = (f: Formula, rounds: Rational): number => {
       if (f.jobs) return Math.floor(district.population[f.role] / f.jobs);
       const needed = target(data, district, f.item)
         .sub(modelDecimal(district.supply[f.item] ?? 0))
         .max(rational.zero);
-      const rate = cycles(f, district).mul(rational(f.quantity));
+      const rate = rounds.mul(rational(f.quantity));
       return needed.div(rate).ceil().min(rational(9999)).toNumber();
     };
     const local = recipes
       .filter((f) => available(data, site, f))
-      .map((formula) => ({
-        site: site.id,
-        formula,
-        count: model.addVar({
-          type: 'int',
-          obj: formula.jobs * jobCost,
-          lb: 0,
-          ub: upper(formula),
-        }),
-        rounds: cycles(formula, district),
-      }));
+      .map((formula) => {
+        const rounds = cycles(formula, district, research);
+        return {
+          site: site.id,
+          formula,
+          count: model.addVar({
+            type: 'int',
+            obj: formula.jobs * jobCost,
+            lb: 0,
+            ub: upper(formula, rounds),
+          }),
+          rounds,
+        };
+      });
     for (const role of roles) {
       model.addConstr({
         ub: district.population[role] - district.reserved[role],
@@ -243,6 +257,10 @@ function balances(
   lanes: Lane[],
 ): BalanceRow[] {
   const rows: BalanceRow[] = [];
+  const addRow = (terms: Terms, required: Rational): void => {
+    rows.push({ terms, required });
+    balance(model, terms, required);
+  };
   const slotRate = rational(60 * data.trade.slotSize, data.trade.seconds);
   const needs = Object.fromEntries(
     data.sites.map(({ id }) => [id, localNeeds(data, plan, id)]),
@@ -280,8 +298,10 @@ function balances(
     for (const { id } of data.sites) {
       const required = needs[id][item];
       const terms: Terms = [];
+      let producer: Variable | undefined;
       for (const { site, formula: f, count, rounds } of machines) {
         if (site !== id) continue;
+        if (f.item === item) producer = count;
         const net = (f.item === item ? f.quantity : 0) - (f.inputs[item] ?? 0);
         if (net) terms.push([count, rounds.mul(rational(net))]);
       }
@@ -294,8 +314,15 @@ function balances(
         if (route.from === id) terms.push([slots, slotRate.inverse()]);
         if (route.to === id) terms.push([slots, slotRate]);
       }
-      rows.push({ terms, required });
-      balance(model, terms, required);
+      addRow(terms, required);
+      // min(output, limit) covers the residual need iff both bounds do.
+      // Only the local raw producer drops out of the second exact row.
+      const limit = plan.sites[id].resourceLimits?.[item];
+      if (limit !== undefined)
+        addRow(
+          terms.filter(([variable]) => variable !== producer),
+          required.sub(modelDecimal(limit)),
+        );
     }
     if (lanes.length) balance(model, regional, total);
   }
@@ -402,6 +429,7 @@ function assignTrucks(plan: Plan, lanes: Lane[]): void {
 /** Recompute from actual integer machines and trucks, independent of GLPK's tolerances. */
 function verified(data: Region, plan: Plan): boolean {
   const recipes = formulas(data, plan);
+  const research = researchMultiplier(data, plan);
   for (const { id } of data.sites) {
     const district = plan.sites[id];
     const used = { ...district.reserved };
@@ -417,11 +445,13 @@ function verified(data: Region, plan: Plan): boolean {
       if (!count) continue;
       used[f.role] += count * f.jobs;
       facilities[f.machine] = (facilities[f.machine] ?? 0) + count;
-      const rounds = rational(60, f.seconds)
-        .mul(rational(count))
-        .mul(rational(f.research ? district.researchSpeed : 1))
-        .mul(rational(district.plotEfficiency?.[f.item] ?? 100, 100));
-      net[f.item] = net[f.item].add(rounds.mul(rational(f.quantity)));
+      const rounds = cycles(f, district, research).mul(rational(count));
+      const output = limitedOutput(
+        district,
+        f.item,
+        rounds.mul(rational(f.quantity)),
+      );
+      net[f.item] = net[f.item].add(output);
       for (const [input, quantity] of Object.entries(f.inputs)) {
         net[input] = net[input].sub(rounds.mul(rational(quantity)));
       }
@@ -515,7 +545,7 @@ function solve(
   }
 }
 
-/** Find a full-staff, full-speed plan without consuming initial stocks. */
+/** Find a fully staffed plan within local limits without consuming stocks. */
 export function optimize(
   data: Region,
   input: Plan,

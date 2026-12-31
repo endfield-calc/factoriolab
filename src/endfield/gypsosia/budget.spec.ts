@@ -105,8 +105,49 @@ describe('Gypsosia production budgets', () => {
     expect(here().disconnected).toBe(1);
   });
 
+  it('uses one lab for each regional example and shares its rate across manual labs', () => {
+    for (const id of ['settled', 'five', 'double']) {
+      const p = example(id);
+      expect(p.researchLevel).toBe(3);
+      const b = budget(data, p);
+      expect(b.gearPerHour).toBe(60);
+      expect(
+        ['rift', 'pillars', 'citadel'].map(
+          (site) => b.sites[site].lines['component'].count,
+        ),
+      ).toEqual([0, 1, 0]);
+    }
+    const p = example();
+    const { rift, pillars, citadel } = p.sites;
+    rift.population = { echoling: 0, songseeker: 0 };
+    pillars.population = { echoling: 100, songseeker: 17 };
+    citadel.population = { echoling: 80, songseeker: 120 };
+    rift.machines = { component: 1 };
+    rift.supply = { component: 0.001 };
+    rift.demand = { component: 0.998 };
+    p.researchLevel = 2;
+    expect(budget(data, p).gearPerHour).toBe(45);
+    p.researchLevel = 3;
+    const b = budget(data, p);
+    expect(b.gearPerHour).toBe(59.775);
+    const balance = b.sites['rift'].balances['component'];
+    expect(balance.made).toBe(0.99625);
+    expect(balance.net).toBe(-0.00075);
+    expect(balance.demandLimit).toBe(0.99725);
+    expect(balance.labTarget).toBe(0.997);
+    pillars.machines = { component: 1 };
+    expect(budget(data, p).gearPerHour).toBe(119.55);
+    for (const d of Object.values(p.sites))
+      d.population = { echoling: 0, songseeker: 0 };
+    const zero = budget(data, p);
+    expect(zero.gearPerHour).toBe(0);
+    expect(zero.sites['rift'].lines['component'].full).toBe(0);
+    expect(zero.sites['rift'].balances['component'].demandLimit).toBe(0.001);
+  });
+
   it('matches the V51 lab tutorial without a dedicated job and treats opt-in limits as warnings for manual counts', () => {
     const p = example('research');
+    expect(p.researchLevel).toBe(1);
     const b = budget(data, p);
     expect(b.sites['pillars'].free).toEqual({ echoling: 14, songseeker: 0 });
     expect(b.sites['pillars'].shortage.songseeker).toBe(0);
@@ -239,7 +280,7 @@ describe('Gypsosia production budgets', () => {
     d.machines = { wine: 3, salve: 1, component: 2 };
     d.idle = { wine: 1, salve: 1, component: 1 };
     d.population.songseeker = 3;
-    d.researchSpeed = 3;
+    p.researchLevel = 3;
     const b = site();
     expect(b.lines['salve'].staff).toBe(3);
     expect(b.lines['salve'].output).toBe(0);
@@ -254,7 +295,8 @@ describe('Gypsosia production budgets', () => {
     );
     expect(b.balances['flask'].used).toBe(6);
     expect(b.balances['herb'].used).toBe(6);
-    expect(budget(data, p).gearPerHour).toBe(90);
+    expect(budget(data, p).gearPerHour).toBe(60);
+    expect(b.lines['component'].full).toBe(2);
     d.idle['wine'] = 3;
     expect(site().lines['wine'].idle).toBe(2);
     expect(site().lines['wine'].output).toBe(0);
@@ -719,15 +761,19 @@ describe('Gypsosia production budgets', () => {
     const d = plan.sites['rift'];
     d.population.songseeker = 2;
     d.machines = { component: 1 };
-    for (const speed of [1, 2, 3]) {
-      d.researchSpeed = speed;
+    for (const [level, output] of [
+      [1, 30],
+      [2, 34.5],
+      [3, 34.5],
+    ]) {
+      plan.researchLevel = level;
       const b = budget(data, plan);
       expect(b.income).toBe(22);
-      expect(b.gearPerHour).toBe(30 * speed);
+      expect(b.gearPerHour).toBe(output);
       expect(b.after).toBe(plan.treasury.balance);
     }
     d.population.songseeker = 1;
-    expect(budget(data, plan).gearPerHour).toBe(90);
+    expect(budget(data, plan).gearPerHour).toBe(34.35);
     plan.changes['component'] = {
       seconds: 120,
       quantity: 1,
@@ -735,7 +781,7 @@ describe('Gypsosia production budgets', () => {
       role: 'songseeker',
       inputs: {},
     };
-    expect(budget(data, plan).gearPerHour).toBe(45);
+    expect(budget(data, plan).gearPerHour).toBe(17.175);
   });
 
   it('keeps the excess balance, purchase batches and wait for funding separate', () => {

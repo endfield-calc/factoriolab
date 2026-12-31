@@ -201,6 +201,7 @@ export class SettingsStore extends Store<SettingsState> {
   readonly stateOptions = computed(() => {
     const states = this.modStates();
     return Object.keys(states)
+      .filter((id) => typeof states[id] === 'string')
       .sort()
       .map((i): Option => ({ label: i, value: i }));
   });

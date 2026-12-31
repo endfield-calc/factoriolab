@@ -1,6 +1,6 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ActivatedRoute, Params } from '@angular/router';
+import { ActivatedRoute, Params, Router } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
 
 import sample from '/public/data/aef/gypsosia.json';
@@ -11,6 +11,7 @@ import { TestModule } from '~/tests/test-module';
 import { Editor } from './editor';
 import { Gypsosia } from './gypsosia';
 import type { Region, Route } from './model';
+import { injectCalculatorLink } from './navigation';
 import { runOptimization } from './optimizer-client';
 import { assertPlan, assertRegion } from './validate';
 
@@ -22,7 +23,7 @@ describe('Gypsosia editor', () => {
   let fragment: BehaviorSubject<string | null>;
   let query: BehaviorSubject<Params>;
   let storage: string | null;
-  const key = 'aef.gypsosia.v1';
+  const key = 'aef.gypsosia.manual.v3';
 
   beforeEach(() => {
     const raw: unknown = structuredClone(sample);
@@ -76,6 +77,8 @@ describe('Gypsosia editor', () => {
     f.detectChanges();
     expect(recorded.querySelector('a')!.href).toContain('t=62');
     expect(row('V46 03:52').cells[3].textContent.trim()).toBe('—');
+    expect(row('V52 00:30.90').cells[3].textContent.trim()).toBe('—102万');
+    expect(row('V52 00:38.79').cells[3].textContent.trim()).toBe('—102万');
     expect(row('V46 03:52').cells[6].textContent.trim()).toBe('-36');
     expect(row('V51 07:52.15').cells[2].textContent.trim()).toBe('—');
     expect(row('V51 07:52.15').cells[1].textContent.trim()).toBe('14/20');
@@ -111,10 +114,11 @@ describe('Gypsosia editor', () => {
   });
 
   it('only takes a return workspace from the base editor and strips its marker', () => {
-    const href = (params: Params): string | null => {
+    const back = TestBed.runInInjectionContext(injectCalculatorLink);
+    const router = TestBed.inject(Router);
+    const href = (params: Params): string => {
       query.next(params);
-      f.detectChanges();
-      return root.querySelector('a.back')!.getAttribute('href');
+      return router.serializeUrl(back());
     };
     expect(href({})).toBe('/');
     expect(href({ v: '12' })).toBe('/');
@@ -127,6 +131,87 @@ describe('Gypsosia editor', () => {
       '/aef/list?z=compressed',
     );
     expect(href({ v: '12' })).toBe('/');
+  });
+
+  it('opens a headcount-only result without selecting an unrelated production line', () => {
+    const plan = data.presets.find((p) => p.id === 'empty')!.plan;
+    f.componentRef.setInput('initial', plan);
+    f.detectChanges();
+    expect(editor['focus']()).toBe(data.presets[0].focus);
+    expect(editor['labCount']()).toBe(0);
+    expect(editor['preset']()).toBe('');
+    expect(editor['plan']()).toEqual(plan);
+  });
+
+  it('opens an independent automatic plan and can load and undo a previous manual save', () => {
+    const initial = structuredClone(
+      data.presets.find((p) => p.id === 'empty')!.plan,
+    );
+    initial.sites['rift'].machines = { component: 0 };
+    initial.sites['citadel'].homes = { lodge: 1 };
+    const old = JSON.stringify({
+      plan: data.presets[0].plan,
+      focus: 'rift',
+      version: data.version,
+    });
+    storage = old;
+    f.componentRef.setInput('initial', initial);
+    f.detectChanges();
+    expect(editor['plan']()).toEqual(initial);
+    expect(editor['plan']()).not.toBe(initial);
+    expect(editor['district']()).not.toBe(initial.sites['citadel']);
+    expect(editor['focus']()).toBe('citadel');
+    expect(editor['preset']()).toBe('');
+    expect(editor['previous']()).toBeUndefined();
+    expect(editor['saved']()).toBeTrue();
+    const load = Array.from(
+      root.querySelectorAll<HTMLButtonElement>('.manual-files button'),
+    ).find((b) => b.textContent.trim() === editor['t']('load'))!;
+    load.click();
+    expect(editor['notice']()).toBe('loaded');
+    expect(editor['plan']()).toEqual(data.presets[0].plan);
+    expect(editor['focus']()).toBe('rift');
+    editor['undo']();
+    expect(editor['plan']()).toEqual(initial);
+    expect(editor['focus']()).toBe('citadel');
+    const leave = jasmine.createSpy();
+    editor.leave.subscribe(leave);
+    root.querySelector<HTMLButtonElement>('button.back')!.click();
+    expect(leave).toHaveBeenCalledTimes(1);
+    expect(storage).toBe(old);
+  });
+
+  it('opens a copy of the automatic result unless the user follows a manual share', async () => {
+    const initial = structuredClone(
+      data.presets.find((p) => p.id === 'empty')!.plan,
+    );
+    initial.sites['citadel'].reserved.echoling = 1;
+    const inflate = spyOn(TestBed.inject(Compression), 'inflate').and.resolveTo(
+      JSON.stringify({
+        plan: data.presets[0].plan,
+        focus: 'pillars',
+        version: data.version,
+      }),
+    );
+    storage = 'corrupted';
+    fragment.next('gp2-automatic');
+    f.componentRef.setInput('initial', initial);
+    f.detectChanges();
+    expect(inflate).not.toHaveBeenCalled();
+    expect(editor['notice']()).toBe('');
+    expect(editor['focus']()).toBe('citadel');
+    expect(editor['plan']()).toEqual(initial);
+    fragment.next('gpm-shared');
+    await Promise.resolve();
+    expect(inflate).toHaveBeenCalledOnceWith('shared');
+    expect(editor['notice']()).toBe('received');
+    expect(editor['focus']()).toBe('pillars');
+    expect(editor['plan']()).toEqual(data.presets[0].plan);
+    initial.sites['rift'].machines['component'] = 1;
+    fragment.next(null);
+    expect(editor['focus']()).toBe('rift');
+    expect(editor['plan']()).toEqual(initial);
+    expect(storage).toBe('corrupted');
   });
 
   function field(css: string): HTMLInputElement {
@@ -157,19 +242,24 @@ describe('Gypsosia editor', () => {
       '48',
     );
     editor['tab']('economy');
-    editor['setSpeed'](3);
+    expect(editor['summary']().gearPerHour).toBe(60);
+    editor['setLocal']('machines', 'component', 1);
+    editor['focus'].set('citadel');
+    editor['setLocal']('machines', 'component', 1);
+    editor['focus'].set('rift');
     editor['money']('purchase', 100);
     f.detectChanges();
     expect(editor['summary']().cost).toBe(5000000);
     expect(editor['summary']().batches).toBe(2);
     expect(editor['summary']().gearPerHour).toBe(180);
+    expect(root.textContent).toContain(editor['t']('multipleLabs'));
     editor['gearDemand']('rift', 1.5);
     expect(editor['plan']().sites['rift'].demand['component']).toBe(1.5);
     expect(editor['focus']()).toBe('rift');
     expect(data.presets[0]).toEqual(original);
-    editor['toggleLanguage']();
+    TestBed.inject(PreferencesStore).apply({ language: 'en' });
     expect(editor['item']('fruit')).toBe('Firelance Fruit');
-    editor['toggleLanguage']();
+    TestBed.inject(PreferencesStore).apply({ language: 'zh' });
     expect(editor['item']('fruit')).toBe('火矛果');
     expect(editor['number'](0.0001)).toBe('1.00e-4');
   });
@@ -188,7 +278,7 @@ describe('Gypsosia editor', () => {
     f.detectChanges();
     copy()!.click();
     f.detectChanges();
-    expect(targets()).toEqual([0.5, 1, 0.5]);
+    expect(targets()).toEqual([0, 1, 0]);
     expect(root.querySelector('.stats .target-note')).toBeNull();
     expect(copy()).toBeNull();
     expect(editor['summary']().shortfalls).toEqual([]);
@@ -197,9 +287,12 @@ describe('Gypsosia editor', () => {
     expect(editor['plan']()).toEqual(original);
 
     editor['focus'].set('rift');
+    editor['setResearchLevel'](1);
+    editor['setLocal']('machines', 'component', 1);
     editor['setLocal']('supply', 'component', 0.123);
     editor['gearDemand']('pillars', 7);
     editor['focus'].set('citadel');
+    editor['setLocal']('machines', 'component', 1);
     editor['idleMachines']('component', 1);
     f.detectChanges();
     copy()!.click();
@@ -209,8 +302,12 @@ describe('Gypsosia editor', () => {
 
   it('truncates fractional targets without ordering an extra lab and rejects out-of-range bulk edits', () => {
     f.detectChanges();
+    editor['example']('empty');
+    editor['focus'].set('rift');
+    editor['setLocal']('machines', 'component', 1);
     editor['inspect']('component');
-    editor['coefficient']('seconds', 90);
+    editor['coefficient']('jobs', 3);
+    editor['setLocal']('vacancies', 'component', 1);
     editor['tab']('economy', 'rift');
     f.detectChanges();
     root.querySelector<HTMLButtonElement>('.set-component-targets')!.click();
@@ -224,13 +321,17 @@ describe('Gypsosia editor', () => {
     expect(root.querySelector('.target-limit')).not.toBeNull();
     expect(root.querySelector('.set-component-targets')).toBeNull();
     editor['setLocal']('supply', 'component', 0);
-    editor['coefficient']('seconds', 3600);
+    editor['edit']((p) => {
+      for (const d of Object.values(p.sites))
+        d.population = { echoling: 0, songseeker: 0 };
+      p.sites['rift'].population.songseeker = 1;
+    });
     editor['coefficient']('jobs', 100);
     editor['setLocal']('vacancies', 'component', 99);
     f.detectChanges();
-    expect(
-      editor['summary']().sites['rift'].balances['component'].made,
-    ).toBeGreaterThan(0);
+    expect(editor['summary']().sites['rift'].balances['component'].made).toBe(
+      0.00025,
+    );
     expect(root.querySelector('.target-limit')).not.toBeNull();
     expect(root.querySelector('.set-component-targets')).toBeNull();
   });
@@ -479,8 +580,12 @@ describe('Gypsosia editor', () => {
     expect(r().from).toBe('rift');
     editor['changeRoute'](2, { from: 'pillars', to: 'rift', seconds: 90 });
     expect(editor['routeRate'](r())).toBe(24);
+    editor['resizeTruck'](2, 4);
+    expect(r().slots).toBe(4);
+    expect(editor['routeRate'](r())).toBe(16);
     for (let i = 0; i < 6; i++) editor['addTruck']();
     expect(editor['plan']().fleet.length).toBe(8);
+    expect(editor['plan']().fleet[7]).toBe(4);
     editor['assign'](8, true);
     editor['assign'](8, true);
     assertPlan(data, editor['plan']());
@@ -618,7 +723,7 @@ describe('Gypsosia editor', () => {
     assertPlan(data, editor['plan']());
   });
 
-  it('uses optional limits per site and switches the global research cycle without changing local speeds', () => {
+  it('keeps optional facility limits local and applies one research level across sites', () => {
     f.detectChanges();
     const mine = editor['limits']().find((l) => l.id === 'mine')!;
     const farm = editor['limits']().find((l) => l.id === 'planter')!;
@@ -632,18 +737,39 @@ describe('Gypsosia editor', () => {
     editor['focus'].set('rift');
     f.detectChanges();
     expect(editor['limits']().find((l) => l.id === 'mine')!.proposal).toBe(10);
-    expect(editor['summary']().gearPerHour).toBe(120);
-    root.querySelectorAll<HTMLButtonElement>('.cycles button')[1].click();
+    expect(editor['summary']().gearPerHour).toBe(60);
+    const levels = root.querySelectorAll<HTMLButtonElement>('.cycles button');
+    expect(levels.length).toBe(3);
+    expect(levels[2].getAttribute('aria-pressed')).toBe('true');
+    levels[1].click();
     f.detectChanges();
-    expect(editor['summary']().gearPerHour).toBe(1440);
-    expect(editor['plan']().sites['pillars'].researchSpeed).toBe(2);
+    expect(editor['summary']().gearPerHour).toBe(45);
+    expect(editor['plan']().researchLevel).toBe(2);
+    expect(editor['research']()).toBe(150);
+    levels[1].click();
+    editor['undo']();
+    expect(editor['plan']().researchLevel).toBe(3);
+    editor['focus'].set('pillars');
     editor['inspect']('component');
     f.detectChanges();
+    expect(root.querySelectorAll('.adjust input').length).toBe(1);
+    expect(field('.adjust').getAttribute('aria-label')).toBe(
+      editor['t']('jobs'),
+    );
+    expect(editor['lab']().seconds).toBe(120);
+    expect(editor['lab']().quantity).toBe(1);
+    expect(editor['lab']().inputs).toEqual({});
+    editor['coefficient']('seconds', 10);
+    editor['coefficient']('quantity', 2);
+    expect(editor['plan']().changes).toEqual({});
     editor['coefficient']('jobs', 2);
+    editor['coefficient']('role', 'echoling');
+    expect(editor['lab']().role).toBe('echoling');
     editor['setLocal']('vacancies', 'component', 2);
+    expect(editor['summary']().gearPerHour).toBe(0);
     editor['resetRecipe']();
     expect(editor['district']().vacancies['component']).toBe(0);
-    expect(editor['summary']().gearPerHour).toBe(120);
+    expect(editor['summary']().gearPerHour).toBe(60);
     expect(editor['lab']().jobs).toBe(0);
     editor['inspect']('gold');
     f.detectChanges();
@@ -657,38 +783,67 @@ describe('Gypsosia editor', () => {
     );
   });
 
-  it('restores old manual inputs and vacancies through storage and shared links', async () => {
-    const plan = structuredClone(
-      data.presets.find((p) => p.id === 'empty')!.plan,
-    );
-    plan.sites['rift'].machines = { harmonium: 2, component: 1 };
-    plan.sites['rift'].vacancies = { harmonium: 5, component: 2 };
-    plan.changes['gold'] = {
-      seconds: 9,
-      quantity: 2,
-      inputs: { harmonium: 2 },
-      jobs: 3,
-      role: 'echoling',
-    };
-    const raw = JSON.stringify({
-      plan,
-      version: '2.0-preview.20261226',
-      focus: 'rift',
-    });
-    storage = raw;
+  it('shows regional research for 317 people, including residents at sites without a lab', () => {
     f.detectChanges();
-    expect(editor['notice']()).toBe('recalculated');
-    const restored = editor['plan']();
-    expect(restored.changes['gold'].inputs).toEqual({ crystal: 2 });
-    expect(restored.changes['harmonium'].jobs).toBe(3);
-    expect(restored.changes['component'].jobs).toBe(2);
-    editor['example']('settled');
-    spyOn(TestBed.inject(Compression), 'inflate').and.resolveTo(raw);
-    fragment.next('gp1-v1');
-    await Promise.resolve();
-    expect(editor['notice']()).toBe('recalculated');
-    expect(editor['plan']()).toEqual(restored);
-    expect(storage).toBe(raw);
+    editor['example']('research');
+    expect(editor['plan']().researchLevel).toBe(1);
+    expect(editor['summary']().gearPerHour).toBe(30);
+    editor['focus'].set('rift');
+    editor['setLocal']('population', 'echoling', 282);
+    editor['setResearchLevel'](2);
+    editor['tab']('economy', 'pillars');
+    f.detectChanges();
+    expect(editor['residents']()).toBe(317);
+    expect(editor['summary']().gearPerHour).toBe(45);
+    expect(
+      Array.from(root.querySelectorAll('.cell-research'), (el) =>
+        el.textContent.trim(),
+      ),
+    ).toEqual(['150%', '150%', '150%']);
+    expect(editor['labCount']()).toBe(1);
+    const live = (): string =>
+      root.querySelector('tr[data-frame=""] .lab-speed')!.textContent.trim();
+    expect(live()).toBe(editor['t']('lab') + ' 150%');
+    editor['setResearchLevel'](3);
+    f.detectChanges();
+    expect(live()).toBe(editor['t']('lab') + ' 199.25%');
+    expect(editor['summary']().gearPerHour).toBe(59.775);
+    editor['edit']((p) => {
+      for (const d of Object.values(p.sites))
+        d.population = { echoling: 0, songseeker: 0 };
+    });
+    f.detectChanges();
+    expect(live()).toBe(editor['t']('lab') + ' 0%');
+    expect(editor['summary']().gearPerHour).toBe(0);
+  });
+
+  it('shows the hourly conversion only on the original transferred snapshot', () => {
+    const initial = structuredClone(data.presets[0].plan);
+    initial.sites['pillars'].demand['component'] = 0.996;
+    const note = '59.775 per hour / 0.996 per minute';
+    f.componentRef.setInput('initial', initial);
+    f.componentRef.setInput('transferNote', note);
+    storage = JSON.stringify({
+      focus: 'rift',
+      version: data.version,
+      plan: data.presets.find((p) => p.id === 'empty')!.plan,
+    });
+    f.detectChanges();
+    expect(root.textContent).toContain(note);
+    editor['load']();
+    f.detectChanges();
+    expect(root.textContent).not.toContain(note);
+    expect(editor['labCount']()).toBe(0);
+    editor['undo']();
+    f.detectChanges();
+    expect(root.textContent).toContain(note);
+    editor['tab']('warehouse', 'pillars');
+    editor['setLocal']('demand', 'component', 0.75);
+    f.detectChanges();
+    expect(root.textContent).not.toContain(note);
+    editor['example']('research');
+    f.detectChanges();
+    expect(root.textContent).not.toContain(note);
   });
 
   it('round-trips fractional housing demands through local storage and a compressed link', async () => {
@@ -713,7 +868,7 @@ describe('Gypsosia editor', () => {
     const copy = spyOn(navigator.clipboard, 'writeText').and.resolveTo();
     await editor['share']();
     const url = new URL(copy.calls.mostRecent().args[0]);
-    expect(url.hash).toMatch(/^#gp1-/);
+    expect(url.hash).toMatch(/^#gpm-/);
     expect(url.search).toBe('');
     const decoded = await TestBed.inject(Compression).inflate(
       url.hash.slice(5),
@@ -735,27 +890,26 @@ describe('Gypsosia editor', () => {
     expect(storage).toBe(saved);
   });
 
-  it('recalculates older local and shared plans visibly, including unversioned v1 saves', async () => {
-    const raw = JSON.stringify({
-      plan: data.presets[2].plan,
-      focus: 'pillars',
-      version: 'earlier',
-    });
+  it('rejects untagged and outdated manual plans without replacing a current plan or writing storage', async () => {
+    const saved = { plan: data.presets[2].plan, focus: 'rift' };
+    const raw = JSON.stringify({ ...saved, version: '2.0-preview.20261227' });
     storage = raw;
     f.detectChanges();
-    expect(editor['notice']()).toBe('recalculated');
-    expect(editor['plan']()).toEqual(data.presets[2].plan);
-    storage = JSON.stringify({ plan: data.presets[1].plan, focus: 'rift' });
+    expect(editor['notice']()).toBe('badSave');
+    expect(editor['plan']()).toBe(data.presets[0].plan);
+    expect(storage).toBe(raw);
+    editor['example']('empty');
+    const current = editor['plan']();
+    storage = JSON.stringify(saved);
     editor['load']();
-    expect(editor['notice']()).toBe('recalculated');
+    expect(editor['notice']()).toBe('badSave');
+    expect(editor['plan']()).toBe(current);
     spyOn(TestBed.inject(Compression), 'inflate').and.resolveTo(raw);
-    fragment.next('gp1-older');
+    fragment.next('gpm-stale');
     await Promise.resolve();
-    expect(editor['notice']()).toBe('recalculated');
-    expect(editor['focus']()).toBe('pillars');
-    editor['save']();
-    fragment.next(null);
-    expect(editor['notice']()).toBe('');
+    expect(editor['notice']()).toBe('badShare');
+    expect(editor['plan']()).toBe(data.presets[0].plan);
+    expect(storage).toBe(JSON.stringify(saved));
   });
 
   it('does not show stale success or manual links after a clipboard prompt', async () => {
@@ -782,11 +936,19 @@ describe('Gypsosia editor', () => {
     f.detectChanges();
     expect(editor['notice']()).toBe('badSave');
     const original = editor['plan']();
-    storage = JSON.stringify({ plan: original, focus: 'invalid' });
+    storage = JSON.stringify({
+      plan: original,
+      focus: 'invalid',
+      version: data.version,
+    });
     editor['load']();
     expect(editor['notice']()).toBe('badSave');
     expect(editor['plan']()).toBe(original);
-    storage = JSON.stringify({ plan: data.presets[1].plan, focus: 'rift' });
+    storage = JSON.stringify({
+      plan: data.presets[1].plan,
+      focus: 'rift',
+      version: data.version,
+    });
     fragment.next('bad');
     expect(editor['notice']()).toBe('badShare');
     fragment.next(null);
@@ -1011,10 +1173,10 @@ describe('Gypsosia editor', () => {
         }),
       ),
     );
-    fragment.next('gp1-first');
+    fragment.next('gpm-first');
     f.detectChanges();
     expect(editor['restoring']()).toBeTrue();
-    fragment.next('gp1-second');
+    fragment.next('gpm-second');
     await Promise.resolve();
     expect(editor['notice']()).toBe('received');
     expect(editor['restoring']()).toBeFalse();
@@ -1028,12 +1190,23 @@ describe('Gypsosia editor', () => {
 });
 
 describe('Gypsosia catalog loading', () => {
-  it('offers retry on malformed data and renders the validated replacement', async () => {
+  it('offers retry on malformed data and restores the manual share with the validated replacement', async () => {
     TestBed.configureTestingModule({ imports: [TestModule, Gypsosia] });
     Object.defineProperty(TestBed.inject(ActivatedRoute), 'queryParams', {
       value: new BehaviorSubject({ v: '12' }),
       configurable: true,
     });
+    Object.defineProperty(TestBed.inject(ActivatedRoute), 'fragment', {
+      value: new BehaviorSubject('gpm-manual'),
+      configurable: true,
+    });
+    const inflate = spyOn(TestBed.inject(Compression), 'inflate').and.resolveTo(
+      JSON.stringify({
+        plan: sample.presets[0].plan,
+        focus: 'rift',
+        version: sample.version,
+      }),
+    );
     const f = TestBed.createComponent(Gypsosia);
     const http = TestBed.inject(HttpTestingController);
     f.detectChanges();
@@ -1050,5 +1223,15 @@ describe('Gypsosia catalog loading', () => {
     await f.whenStable();
     f.detectChanges();
     expect(node.querySelector('lab-gypsosia-editor')).not.toBeNull();
+    expect(node.querySelector('lab-gypsosia-planner')).toBeNull();
+    expect(inflate).toHaveBeenCalledOnceWith('manual');
+    const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(
+      true,
+    );
+    node.querySelector<HTMLButtonElement>('button.back')!.click();
+    expect(navigate).toHaveBeenCalledOnceWith([], {
+      queryParamsHandling: 'preserve',
+      replaceUrl: true,
+    });
   });
 });

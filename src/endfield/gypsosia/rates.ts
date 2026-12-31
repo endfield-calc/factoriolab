@@ -9,6 +9,7 @@ import {
   type Region,
   type Route,
 } from './model';
+import { researchPercent, researchPopulation } from './research';
 
 /** Add the two components as decimals before any subtraction or rounding. */
 export function target(data: Region, d: District, item: string): Rational {
@@ -17,11 +18,30 @@ export function target(data: Region, d: District, item: string): Rational {
   );
 }
 
+export function researchMultiplier(data: Region, plan: Plan): Rational {
+  const percent = researchPercent(
+    data,
+    researchPopulation(plan),
+    plan.researchLevel,
+  );
+  return rational(percent * 100, 10000);
+}
+
 /** Exact batches per minute before staffing. */
-export function cycles(f: Formula, d: District): Rational {
-  return rational(60, f.seconds)
-    .mul(rational(f.research ? d.researchSpeed : 1))
-    .mul(rational(d.plotEfficiency?.[f.item] ?? 100, 100));
+export function cycles(f: Formula, d: District, research: Rational): Rational {
+  return rational(60, f.seconds).mul(
+    f.research ? research : rational(d.plotEfficiency?.[f.item] ?? 100, 100),
+  );
+}
+
+/** Apply the cap once to the whole line, before outside supply or transfers. */
+export function limitedOutput(
+  d: District,
+  item: string,
+  output: Rational,
+): Rational {
+  const limit = d.resourceLimits?.[item];
+  return limit === undefined ? output : output.min(modelDecimal(limit));
 }
 
 export function shipmentRate(data: Region, route: Route): Rational {

@@ -15,7 +15,6 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import {
   faGrip,
   faPause,
@@ -50,6 +49,7 @@ import {
   isBaseRecipeAvailable,
 } from './base-availability';
 import { BaseCalculation } from './base-calculation';
+import { BaseModes } from './base-modes';
 import { BasePlanStore, baseRegions, regionIds } from './base-plan';
 import type { BasePlanRegion } from './base-solver';
 
@@ -62,7 +62,7 @@ import type { BasePlanRegion } from './base-solver';
     CdkDropList,
     Checkbox,
     FormsModule,
-    RouterLink,
+    BaseModes,
     FormField,
     InputNumber,
     Select,
@@ -86,7 +86,6 @@ export class BaseEditor {
   private readonly picker = inject(Picker);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly regionIds = regionIds;
-  protected readonly modes = ['draft', 'bases'] as const;
   protected readonly regions = baseRegions;
   protected readonly addIcon = faPlus;
   protected readonly removeIcon = faXmark;

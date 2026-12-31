@@ -28,6 +28,14 @@
   --paint: #6fafff;
 }
 
+[data-color='magenta'] {
+  --paint: #e887f6;
+}
+
+[data-color='orange'] {
+  --paint: #ffae6b;
+}
+
 .compartments {
   display: flex;
   flex-wrap: wrap;
@@ -67,7 +75,7 @@
   margin: 0.35rem 0 1rem;
 }
 
-@media (width <= 780px) {
+@container (width <= 780px) {
   .compartments {
     width: 100%;
   }

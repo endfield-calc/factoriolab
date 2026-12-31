@@ -1,0 +1,108 @@
+<aside
+  labSettings
+  [inert]="desktop().matches ? settingsXlHidden() : !settingsOpen()"
+  class="top-0 left-0 w-xs fixed z-6 flex h-full max-w-full scrollbar-thin flex-col overflow-y-auto border-r border-gray-600 bg-ground-950 transition-transform"
+  [class.-translate-x-full]="!settingsOpen()"
+  [class.xl:-translate-x-full]="settingsXlHidden()"
+  [class.xl:translate-none]="!settingsXlHidden()"
+>
+  <div
+    class="p-2 md:min-h-16 md:p-3 flex items-center justify-between border-b border-gray-600"
+  >
+    <div class="gap-3 flex grow items-center" labTooltip="settings.tooltip">
+      <h2 class="text-2xl font-light">
+        {{ 'settings.header' | translate }}
+      </h2>
+      <fa-icon [icon]="faCircleInfo"></fa-icon>
+    </div>
+    <button
+      type="button"
+      class="xl:inline-flex"
+      labButton
+      [faIcon]="faXmark"
+      [hide]="true"
+      [border]="false"
+      [attr.aria-label]="'settings.hide' | translate"
+      (click)="settingsXlHidden.set(true)"
+    ></button>
+    <button
+      type="button"
+      class="xl:hidden"
+      labButton
+      [faIcon]="faXmark"
+      [border]="false"
+      [attr.aria-label]="'settings.hide' | translate"
+      (click)="settingsOpen.set(false)"
+    ></button>
+  </div>
+  <ng-content select="lab-settings">
+    <ng-container [ngTemplateOutlet]="settingsContent() ?? null"></ng-container>
+  </ng-content>
+</aside>
+<div
+  role="none"
+  class="xl:hidden fixed z-5 hidden h-dvh w-dvw bg-ground-950/75"
+  [class.hidden]="!settingsOpen()"
+  (click)="settingsOpen.set(false)"
+></div>
+<aside
+  labPreferences
+  [inert]="!preferencesOpen()"
+  class="top-0 right-0 w-xs fixed z-6 flex h-full max-w-full scrollbar-thin flex-col overflow-y-auto border-l border-gray-600 bg-ground-950 transition-transform"
+  [class.translate-x-full]="!preferencesOpen()"
+>
+  <div
+    class="p-2 md:min-h-16 md:p-3 flex items-center justify-between border-b border-gray-600"
+  >
+    <div class="gap-3 flex grow items-center" labTooltip="preferences.tooltip">
+      <h2 class="text-2xl font-light">
+        {{ 'preferences.header' | translate }}
+      </h2>
+      <fa-icon [icon]="faCircleInfo"></fa-icon>
+    </div>
+    @if (!settingsContent()) {
+      <button
+        type="button"
+        labButton
+        [faIcon]="faArrowRotateLeft"
+        [border]="false"
+        labTooltip="reset"
+        [attr.aria-label]="'reset' | translate"
+        (click)="resetPreferences.emit()"
+      ></button>
+    }
+    <button
+      type="button"
+      labButton
+      [faIcon]="faXmark"
+      [border]="false"
+      [attr.aria-label]="'preferences.hide' | translate"
+      (click)="preferencesOpen.set(false)"
+    ></button>
+  </div>
+  <ng-content select="lab-preferences">
+    <lab-appearance class="gap-2 p-4 flex flex-col" />
+  </ng-content>
+</aside>
+<div
+  role="none"
+  class="xl:hidden fixed z-5 hidden h-dvh w-dvw bg-ground-950/75"
+  [class.hidden]="!preferencesOpen()"
+  (click)="preferencesOpen.set(false)"
+></div>
+<div
+  class="flex h-full flex-col transition-[margin]"
+  [class.xl:ms-80]="!settingsXlHidden()"
+  [class.xl:me-80]="preferencesOpen()"
+>
+  <header
+    labHeader
+    [home]="home()"
+    [(preferencesOpen)]="preferencesOpen"
+    [(settingsOpen)]="settingsOpen"
+    [(settingsXlHidden)]="settingsXlHidden"
+  ></header>
+  <main class="flex grow flex-col">
+    <ng-content />
+  </main>
+</div>

@@ -1,4 +1,9 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FaIconComponent } from '@fortawesome/angular-fontawesome';
@@ -23,6 +28,10 @@ import { Release } from '~/data/release';
 import { ObjectivesStore } from '~/state/objectives/objectives-store';
 import { PreferencesStore } from '~/state/preferences/preferences-store';
 import { RouterSync } from '~/state/router/router-sync';
+import {
+  invalidWorkspace,
+  savedWorkspace,
+} from '~/state/router/saved-workspace';
 import { SettingsStore } from '~/state/settings/settings-store';
 import { TranslatePipe } from '~/translate/translate-pipe';
 
@@ -51,7 +60,12 @@ export class Landing {
   private readonly objectivesStore = inject(ObjectivesStore);
   protected readonly preferencesStore = inject(PreferencesStore);
   protected readonly release = inject(Release);
-  protected readonly routerSync = inject(RouterSync);
+  private readonly routerSync = inject(RouterSync);
+  protected readonly restoreFailed =
+    this.router.currentNavigation()?.extras.info === invalidWorkspace;
+  protected readonly resume = computed(() =>
+    savedWorkspace(this.router, this.routerSync.stored()),
+  );
   protected readonly settingsStore = inject(SettingsStore);
 
   protected readonly faBoxOpen = faBoxOpen;

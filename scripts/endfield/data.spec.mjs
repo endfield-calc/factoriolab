@@ -281,7 +281,8 @@ test('Gypsosia ships its own validated recipes, vehicle presets and icon atlas',
 
 test('Gypsosia keeps the seven additional recordings, uncertainties and corrected production chain', async () => {
   const region = await json('public/data/aef/gypsosia.json');
-  assert.equal(region.schemaVersion, 2);
+  assert.equal(region.schemaVersion, 3);
+  assert.equal(region.version, '2.0-preview.20261231');
   const ids = ['V45', 'V46', 'V47', 'V48', 'V49', 'V50', 'V51'];
   const extra = region.readings.filter((frame) =>
     ids.includes(frame.source.split(' ')[0]),
@@ -313,10 +314,14 @@ test('Gypsosia keeps the seven additional recordings, uncertainties and correcte
   assert.deepEqual(recipe.crystal.inputs, { harmonium: 1 });
   assert.deepEqual(recipe.gold.inputs, { crystal: 1 });
   assert.deepEqual([recipe.crystal.seconds, recipe.gold.seconds], [5, 10]);
-  assert.deepEqual(
-    region.researchCycles.map((r) => r.seconds),
-    [120, 10],
+  // The conflicting ten-second reading remains in the historical evidence.
+  const historical = region.observations.find(
+    (o) => o.item === 'component' && o.source === 'V46 04:13',
   );
+  assert.match(historical.text.zh, /10 秒/);
+  assert.match(historical.text.en, /10 seconds/);
+  assert.deepEqual(region.researchSpeeds, [1, 2, 3]);
+  assert.ok(!Object.hasOwn(region, 'researchCycles'));
   assert.equal(recipe.component.jobs, 0);
   assert.deepEqual(
     region.housing.levels.map((h) => [h.cap, h.step]),
@@ -332,6 +337,88 @@ test('Gypsosia keeps the seven additional recordings, uncertainties and correcte
       .supply,
     { attar: 6, robe: 6 },
   );
+});
+
+test('Gypsosia preserves the V52 housing transition and V53 regional research contract', async () => {
+  const region = await json('public/data/aef/gypsosia.json');
+  const frames = region.readings.filter((r) => r.source.startsWith('V52 '));
+  assert.deepEqual(
+    frames.map(({ source, population, free }) => [
+      source,
+      population.echoling,
+      population.songseeker,
+      free.echoling,
+      free.songseeker,
+    ]),
+    [
+      ['V52 00:30.90', 120, 60, 45, 25],
+      ['V52 00:37.00', 105, 75, 30, 40],
+      ['V52 00:38.79', 105, 76, 30, 41],
+      ['V52 00:57.10', 105, 80, 30, 45],
+    ],
+  );
+  assert.ok(frames.every((r) => r.site === 'pillars'));
+  assert.deepEqual(
+    frames.slice(0, 3).map((r) => [r.balance, r.income]),
+    [
+      ['102万', null],
+      ['102万', null],
+      ['102万', null],
+    ],
+  );
+  const last = frames.at(-1);
+  assert.deepEqual(
+    [last.balance, last.income, last.researchSpeed],
+    ['102万', '1932', 2],
+  );
+  assert.deepEqual(region.trade.capacities, [4, 6, 8]);
+  assert.deepEqual(region.trade.colors.slice(5), ['magenta', 'orange']);
+  for (const source of ['V53 42:47.90', 'V53 42:49.50', 'V53 42:51'])
+    assert.ok(region.observations.some((n) => n.source === source));
+  assert.deepEqual(region.research, {
+    channels: [
+      { capacity: 20, percent: 5 },
+      { capacity: 100, percent: 0.5 },
+      { capacity: 200, percent: 0.25 },
+    ],
+    source: 'V53 53:36',
+    populationSource: 'V53 54:24',
+  });
+  const lab = region.recipes.find((f) => f.research);
+  assert.deepEqual(
+    [lab.item, lab.machine, lab.quantity, lab.seconds, lab.inputs],
+    ['component', 'lab', 1, 120, {}],
+  );
+  assert.equal(lab.source, 'V53 53:39');
+  assert.deepEqual(lab.estimates, ['jobs', 'role']);
+  for (const source of [
+    'V53 52:38.3',
+    region.research.source,
+    region.research.populationSource,
+    'V53 93:03',
+    lab.source,
+  ]) {
+    assert.ok(region.references.includes(source), source);
+    assert.ok(
+      region.observations.some((o) => o.source === source),
+      source,
+    );
+  }
+  for (const { id, plan } of region.presets) {
+    assert.equal(plan.researchLevel, id === 'research' ? 1 : 3, id);
+    for (const d of Object.values(plan.sites)) {
+      assert.ok(!Object.hasOwn(d, 'researchSpeed'), id);
+      assert.equal(d.supply.component ?? 0, 0, id);
+    }
+    if (['five', 'double', 'settled', 'research'].includes(id))
+      assert.deepEqual(
+        ['rift', 'pillars', 'citadel'].map(
+          (site) => plan.sites[site].machines.component ?? 0,
+        ),
+        [0, 1, 0],
+        id,
+      );
+  }
 });
 
 test('standalone and combined imports validate both packages before writing', async (t) => {

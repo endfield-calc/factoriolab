@@ -1,0 +1,282 @@
+@let l = ui();
+@if (view() === 'list') {
+  @let stats = counts();
+  @let hasLab = ledger().gearPerHour > 0;
+  <div
+    class="totals mb-2 gap-x-4 gap-y-1 text-sm flex flex-wrap items-center text-gray-300"
+    aria-live="polite"
+  >
+    <h3 class="font-semibold text-base text-gray-50">{{ l.t('build') }}</h3>
+    <span>{{ l.t('facilityCount', { n: stats.count }) }}</span>
+    @for (role of roles; track role) {
+      @if (stats.staff[role]) {
+        <span>{{ l.t(role + 'Staff', { n: stats.staff[role] }) }}</span>
+      }
+    }
+    @if (stats.homes) {
+      <span>{{ l.t('houseCount', { n: stats.homes }) }}</span>
+    }
+  </div>
+  @if (graph().rows.length) {
+    <div class="scroll">
+      <table class="machines lab-table w-full" [attr.aria-label]="l.t('build')">
+        <thead>
+          <tr>
+            <th>{{ l.t('facility') }}</th>
+            <th>{{ l.t('site') }}</th>
+            <th>{{ l.t('count') }}</th>
+            <th>{{ l.t('jobs') }}</th>
+            <th>{{ l.t(hasLab ? 'output' : 'outputMinute') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of graph().rows; track $index) {
+            <tr [attr.data-machine]="row.machine">
+              <td>
+                <span class="thing">
+                  <span
+                    class="tile"
+                    [style.background-position]="
+                      l.icon(l.machines[row.machine].icon)
+                    "
+                  ></span>
+                  {{ l.machine(row.machine) }}
+                </span>
+              </td>
+              <td>{{ l.site(row.site) }}</td>
+              <td>{{ l.number(row.amount) }}</td>
+              @if (row.line; as line) {
+                <td>
+                  @if (line.jobs) {
+                    {{ l.item(line.recipe.role) }} {{ l.number(line.jobs) }}
+                  } @else {
+                    —
+                  }
+                </td>
+                <td>
+                  <span class="thing">
+                    <span
+                      class="tile"
+                      [style.background-position]="l.tile(line.recipe.item)"
+                    ></span>
+                    {{ l.item(line.recipe.item) }}
+                    <b>{{
+                      hasLab
+                        ? l.rate(
+                            line.recipe.item,
+                            line.recipe.research
+                              ? ledger().gearPerHour
+                              : line.output
+                          )
+                        : l.number(line.output)
+                    }}</b>
+                  </span>
+                </td>
+              } @else {
+                <td>—</td>
+                <td>{{ l.t('emptyHost') }}</td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else {
+    <p class="text-sm text-gray-300">{{ l.t('enough') }}</p>
+  }
+  @for (w of plotWarnings(); track $index) {
+    <p class="mt-2 text-sm text-complement-300">
+      {{
+        l.t('plots', {
+          site: l.site(w.site),
+          name: l.machine(w.machine),
+          count: w.count,
+          n: w.seen,
+        })
+      }}
+    </p>
+  }
+  <lab-gypsosia-supply
+    [ui]="l"
+    [overview]="overview()"
+    [goals]="goals()"
+    (expand)="expand.emit($event)"
+  />
+  <lab-accordion
+    [multi]="true"
+    class="mt-3 block border-t border-gray-600 empty:hidden"
+  >
+    @if (
+      balances().length &&
+      (surplus().length || stats.homes || goals().targets.length > 1)
+    ) {
+      <lab-accordion-item
+        text="autoGy.balance"
+        [note]="l.t('left', { n: surplus().length })"
+      >
+        <ng-template>
+          <div class="scroll">
+            <table
+              class="lab-table w-full whitespace-nowrap"
+              [attr.aria-label]="l.t('balance')"
+            >
+              <thead>
+                <tr>
+                  @for (
+                    k of [
+                      'site',
+                      'product',
+                      'output',
+                      'received',
+                      'used',
+                      'housing',
+                      'sent',
+                      'delivered',
+                      'extra',
+                    ];
+                    track k
+                  ) {
+                    <th>{{ l.t(k) }}</th>
+                  }
+                </tr>
+              </thead>
+              <tbody>
+                @for (count of balances(); track $index) {
+                  @let b = count.b;
+                  <tr>
+                    <td>{{ l.site(count.site) }}</td>
+                    <td>{{ l.item(count.item) }}</td>
+                    @for (
+                      n of [
+                        b.made,
+                        b.received,
+                        b.used,
+                        b.housing,
+                        b.sent,
+                        count.delivery,
+                        b.net,
+                      ];
+                      track $index
+                    ) {
+                      <td>{{ n ? l.number(n) : '—' }}</td>
+                    }
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </ng-template>
+      </lab-accordion-item>
+    }
+  </lab-accordion>
+} @else {
+  <section class="evidence gap-2 flex flex-col">
+    <h3 class="font-semibold">{{ l.t('evidence') }}</h3>
+    <p class="text-sm text-gray-300">{{ l.t('preview') }}</p>
+    <p class="text-sm text-gray-300">
+      {{ l.t('houseNote') }}
+      <a
+        class="link"
+        [href]="l.source('V52 00:30.90')"
+        target="_blank"
+        rel="noopener noreferrer"
+        >{{ l.t('demo') }} 00:30</a
+      >
+    </p>
+    <p class="text-sm text-gray-300">
+      {{ l.t('channelNote') }}
+      <a
+        class="link"
+        [href]="l.source(l.data.research.source)"
+        target="_blank"
+        rel="noopener noreferrer"
+        >{{ l.t('stream') }} 53:36</a
+      >
+    </p>
+    <p class="text-sm text-gray-300">
+      {{ l.t('transportNote') }}
+      <a
+        class="link"
+        [href]="l.source('V53 42:47.90')"
+        target="_blank"
+        rel="noopener noreferrer"
+        >{{ l.t('stream') }} 42:47</a
+      >
+      ·
+      <a
+        class="link"
+        [href]="l.source('V53 52:38')"
+        target="_blank"
+        rel="noopener noreferrer"
+        >{{ l.t('stream') }} 52:38</a
+      >
+    </p>
+    @if (recipes().length) {
+      <div class="scroll">
+        <table
+          class="min-w-lg lab-table w-full"
+          [attr.aria-label]="l.t('evidence')"
+        >
+          <thead>
+            <tr>
+              <th>{{ l.t('product') }}</th>
+              <th>{{ l.t('perCycle') }}</th>
+              <th>{{ l.t('estimates') }}</th>
+              <th>{{ l.t('source') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (f of recipes(); track f.item) {
+              <tr>
+                <td>
+                  <span class="thing">
+                    <span
+                      class="tile"
+                      [style.background-position]="l.tile(f.item)"
+                    ></span>
+                    <span
+                      >{{ l.item(f.item) }}
+                      @if (l.temporary(f.item); as temp) {
+                        <small class="text-gray-300">{{ temp }}</small>
+                      }
+                    </span>
+                  </span>
+                </td>
+                <td>
+                  @for (
+                    input of entries(f.inputs);
+                    track input[0];
+                    let last = $last
+                  ) {
+                    <span class="inline-block"
+                      >{{ l.item(input[0]) }} × {{ input[1] }}</span
+                    >{{ last ? '' : ' + ' }}
+                  } @empty {
+                    —
+                  }
+                  → {{ f.quantity }} · {{ f.seconds }} s
+                </td>
+                <td>
+                  @for (k of f.estimates; track k; let last = $last) {
+                    {{ l.t('field_' + k) }}{{ last ? '' : ' · ' }}
+                  } @empty {
+                    —
+                  }
+                </td>
+                <td>
+                  <a
+                    class="link"
+                    [href]="l.source(f.source)"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    >{{ f.source }}</a
+                  >
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+}

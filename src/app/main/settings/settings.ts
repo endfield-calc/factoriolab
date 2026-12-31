@@ -25,7 +25,6 @@ import {
   faArrowUpRightFromSquare,
   faBoxesStacked,
   faChevronDown,
-  faCircleInfo,
   faCopy,
   faDollar,
   faFlaskVial,
@@ -33,7 +32,6 @@ import {
   faIndustry,
   faXmark,
 } from '@fortawesome/free-solid-svg-icons';
-import { cva } from 'class-variance-authority';
 import { map } from 'rxjs';
 
 import { AccordionModule } from '~/components/accordion/accordion-module';
@@ -66,18 +64,8 @@ import { WindowClient } from '~/utils/window-client';
 import { CostSettingsDialog } from './cost-settings-dialog/cost-settings-dialog';
 import { RecipeProductivityDialog } from './recipe-productivity-dialog/recipe-productivity-dialog';
 
-const host = cva(
-  'top-0 left-0 w-xs fixed z-6 flex h-full scrollbar-thin flex-col overflow-y-auto border-r border-gray-600 bg-ground-950 transition-transform',
-  {
-    variants: {
-      open: { false: '-translate-x-full' },
-      xlHidden: { true: 'xl:-translate-x-full', false: 'xl:translate-none' },
-    },
-  },
-);
-
 @Component({
-  selector: 'aside[labSettings], aside[lab-settings]',
+  selector: 'lab-settings',
   exportAs: 'labSettings',
   imports: [
     FormsModule,
@@ -103,7 +91,7 @@ const host = cva(
   ],
   templateUrl: './settings.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '[class]': 'hostClass()' },
+  host: { class: 'contents' },
 })
 export class Settings {
   protected readonly plan = inject(BasePlanStore);
@@ -118,11 +106,6 @@ export class Settings {
   protected readonly settingsStore = inject(SettingsStore);
   protected readonly windowClient = inject(WindowClient);
 
-  readonly open = signal(false);
-  readonly xlHidden = signal(false);
-  readonly hostClass = computed(() =>
-    host({ open: this.open(), xlHidden: this.xlHidden() }),
-  );
   readonly params = toSignal(
     this.route.queryParams.pipe(map(() => window.location.search.substring(1))),
   );
@@ -137,7 +120,6 @@ export class Settings {
   protected readonly faArrowUpRightFromSquare = faArrowUpRightFromSquare;
   protected readonly faBoxesStacked = faBoxesStacked;
   protected readonly faChevronDown = faChevronDown;
-  protected readonly faCircleInfo = faCircleInfo;
   protected readonly faCopy = faCopy;
   protected readonly faDollar = faDollar;
   protected readonly faFlaskVial = faFlaskVial;

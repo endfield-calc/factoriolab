@@ -95,9 +95,13 @@
     </div>
   }
   <div class="row">
-    <button [disabled]="!canFillHomes()" (click)="fillHomes()">
-      {{ t('fillHomes') }} ◇
-    </button>
+    <button
+      type="button"
+      labButton
+      [text]="t('fillHomes') + ' ◇'"
+      [disabled]="!canFillHomes()"
+      (click)="fillHomes()"
+    ></button>
     @for (role of roles; track role) {
       <span [class.warn]="fullPopulation()[role] > 9999"
         >{{ t(role) }} {{ d.population[role] }} →
@@ -107,57 +111,130 @@
     <small>{{ t('fillHelp') }}</small>
   </div>
 </ng-template>
-<ng-template #cyclesPanel>
-  <div class="row cycles">
-    <b>{{ t('labCycle') }} ◇</b>
-    @for (c of region.researchCycles; track c.seconds) {
-      <span class="field">
-        <button
-          [attr.aria-pressed]="lab().seconds === c.seconds"
-          (click)="coefficient('seconds', c.seconds, undefined, lab())"
-        >
-          {{ c.seconds }} {{ t('sec') }}
-        </button>
-        <a [href]="source(c.source)" target="_blank" rel="noopener"
-          >{{ c.source }} ↗</a
-        >
-      </span>
-    }
-    <small>{{ t('cycleHelp') }}</small>
-  </div>
-</ng-template>
-<header class="bar">
-  <a class="back" [routerLink]="back()">‹ {{ t('back') }}</a>
-  <h1>
-    {{ name(region.name) }} <small>2.0 · {{ t('preview') }}</small>
-  </h1>
-  <button class="language" (click)="toggleLanguage()">
-    {{ chinese() ? 'EN' : '中文' }}
-  </button>
-  <div class="tools">
-    <select
-      class="input"
-      [attr.aria-label]="t('preset')"
-      [ngModel]="preset()"
-      (ngModelChange)="example($event)"
+<ng-template #researchPanel>
+  <div class="row">
+    <b>{{ t('researchLevel') }}</b>
+    <div
+      class="field cycles"
+      role="group"
+      [attr.aria-label]="t('researchLevel')"
     >
-      <option value="" disabled>{{ t('custom') }}</option>
-      @for (s of region.presets; track s.id) {
-        <option [value]="s.id">{{ name(s.name) }}</option>
+      @for (channel of region.research.channels; track $index) {
+        <button
+          type="button"
+          labButton
+          [text]="'Lv. ' + ($index + 1)"
+          [color]="p.researchLevel === $index + 1 ? 'brand' : 'gray'"
+          [attr.aria-pressed]="p.researchLevel === $index + 1"
+          (click)="setResearchLevel($index + 1)"
+        ></button>
       }
-    </select>
-    @if (preset()) {
-      <button (click)="example(preset())">{{ t('reset') }}</button>
-    }
-    <button (click)="undo()" [disabled]="!previous()">{{ t('undo') }}</button>
-    <button (click)="save()">{{ t('save') }}</button>
-    @if (saved()) {
-      <button (click)="load()">{{ t('load') }}</button>
-    }
-    <button (click)="share()">{{ t('share') }}</button>
+    </div>
+    <span>{{ t('residents') }} {{ number(residents()) }}</span>
+    <b>{{ t('research') }} {{ number(research()) }}%</b>
+    <span
+      >{{ t('labBase') }} {{ lab().quantity }} / {{ lab().seconds }}
+      {{ t('sec') }}</span
+    >
   </div>
-</header>
-<main>
+  <details class="help">
+    <summary>{{ t('researchHelp') }}</summary>
+    <div class="row">
+      @for (channel of region.research.channels; track $index) {
+        <span [class.gain]="p.researchLevel > $index">
+          Lv. {{ $index + 1 }} · {{ channel.capacity }} × {{ channel.percent }}%
+        </span>
+      }
+    </div>
+    <p>{{ t('researchEvidence') }}</p>
+    @for (
+      ref of [
+        region.research.source,
+        lab().source,
+        region.research.populationSource,
+      ];
+      track ref
+    ) {
+      <a [href]="source(ref)" target="_blank" rel="noopener">{{ ref }} ↗</a>
+    }
+  </details>
+</ng-template>
+<ng-template #settings>
+  <lab-accordion>
+    <lab-accordion-item text="gy.manualCheck" [expanded]="true">
+      <ng-template>
+        <lab-form-field label="gy.preset">
+          <lab-select
+            placeholder="gy.custom"
+            [options]="presetOptions()"
+            [value]="preset()"
+            (valueChange)="$event && example($event)"
+          />
+        </lab-form-field>
+        @if (preset()) {
+          <button
+            type="button"
+            labButton
+            text="gy.reset"
+            (click)="example(preset())"
+          ></button>
+        }
+        <div class="manual-files gap-2 flex flex-wrap">
+          <button
+            type="button"
+            labButton
+            text="gy.save"
+            class="grow"
+            [faIcon]="icons.faFloppyDisk"
+            (click)="save()"
+          ></button>
+          @if (saved()) {
+            <button
+              type="button"
+              labButton
+              text="gy.load"
+              class="grow"
+              [faIcon]="icons.faFolderOpen"
+              (click)="load()"
+            ></button>
+          }
+        </div>
+      </ng-template>
+    </lab-accordion-item>
+  </lab-accordion>
+</ng-template>
+<lab-region-workspace [settings]="settings">
+  <div workspaceActions class="gap-1 sm:gap-2 flex flex-wrap items-center">
+    <button
+      type="button"
+      labButton
+      class="back"
+      [faIcon]="icons.faArrowLeft"
+      text="gy.toPlanner"
+      (click)="leave.emit()"
+    ></button>
+    <button
+      type="button"
+      labButton
+      [faIcon]="icons.faArrowRotateLeft"
+      text="gy.undo"
+      (click)="undo()"
+      [disabled]="!previous()"
+    ></button>
+    <button
+      type="button"
+      labButton
+      class="share"
+      [faIcon]="icons.faShareNodes"
+      text="gy.share"
+      (click)="share()"
+    ></button>
+  </div>
+  <div class="review px-1 pb-1 sm:px-3 sm:pb-3 lg:px-6 lg:pb-6">
+    <ng-container [ngTemplateOutlet]="review" />
+  </div>
+</lab-region-workspace>
+<ng-template #review>
   <div class="stats">
     <button (click)="tab('economy')">
       <i [style.background-position]="icon(items()['dust'].icon)"></i>
@@ -201,26 +278,45 @@
       >
     </button>
   </div>
+  @if (labCount() > 1) {
+    <p class="note warn">{{ t('multipleLabs') }}</p>
+  }
+  @if (transferNote() && plan() === transferred()) {
+    <p class="note">{{ transferNote() }}</p>
+  }
   <div class="toolbar">
-    <nav>
-      @for (key of panels; track key) {
-        <button [attr.aria-pressed]="panel() === key" (click)="tab(key)">
-          {{ t(key) }}
-        </button>
-      }
-    </nav>
+    <h2 class="text-2xl font-light">{{ t('manualCheck') }}</h2>
     <div class="tools">
       @if (busy()) {
-        <button (click)="cancel()">{{ t('cancel') }}</button>
+        <button
+          type="button"
+          labButton
+          text="gy.cancel"
+          (click)="cancel()"
+        ></button>
       }
-      <button [disabled]="busy()" (click)="solve(false)">
-        {{ t('solve') }}
-      </button>
-      <button class="primary" [disabled]="busy()" (click)="solve(true)">
-        {{ t('optimize') }}
-      </button>
+      <button
+        type="button"
+        labButton
+        text="gy.solve"
+        [disabled]="busy()"
+        (click)="solve(false)"
+      ></button>
+      <button
+        type="button"
+        labButton
+        color="brand"
+        text="gy.optimize"
+        [disabled]="busy()"
+        (click)="solve(true)"
+      ></button>
     </div>
   </div>
+  <lab-tabs
+    [tabs]="panels"
+    [value]="panel()"
+    (valueChange)="$event && tab($event)"
+  />
   <details class="help">
     <summary>
       {{ t('help') }}
@@ -316,7 +412,7 @@
         <summary>
           {{ t('workforce') }} · {{ t('jobs') }} {{ here.jobs.echoling }} /
           {{ here.jobs.songseeker }} · {{ t('research') }}
-          {{ d.researchSpeed * 100 }}%
+          {{ number(research()) }}%
         </summary>
         <div class="workforce">
           @for (role of roles; track role) {
@@ -340,20 +436,8 @@
               >
             </div>
           }
-          <label
-            >{{ t('research') }}
-            <select
-              class="input"
-              [ngModel]="d.researchSpeed"
-              (ngModelChange)="setSpeed($event)"
-            >
-              @for (n of region.researchSpeeds; track n) {
-                <option [ngValue]="n">{{ n * 100 }}%</option>
-              }
-            </select></label
-          >
         </div>
-        <ng-container [ngTemplateOutlet]="cyclesPanel" />
+        <ng-container [ngTemplateOutlet]="researchPanel" />
       </details>
       <details class="staffing homes">
         <summary>
@@ -363,6 +447,44 @@
           }
         </summary>
         <ng-container [ngTemplateOutlet]="housingPlanner" />
+      </details>
+      <details class="staffing resource-limits">
+        <summary>
+          {{ t('resourceLimits') }}
+          @for (id of site().resources; track id) {
+            @let limit = d.resourceLimits?.[id];
+            @if (limit != null) {
+              · {{ item(id) }} ≤ {{ number(limit) }}{{ t('minute') }}
+            }
+          }
+        </summary>
+        <p class="note">{{ t('resourceLimitsHelp') }}</p>
+        <div class="row">
+          @for (id of site().resources; track id) {
+            @let limit = d.resourceLimits?.[id];
+            <div class="field">
+              <i [style.background-position]="icon(items()[id].icon)"></i>
+              {{ item(id) }}
+              <lab-gy-limit
+                [label]="item(id) + ' · ' + t('resourceLimit')"
+                [value]="limit ?? undefined"
+                [decimal]="true"
+                [placeholder]="t('unlimited')"
+                (valueChange)="setResourceLimit(id, $event)"
+              />
+              {{ t('minute') }}
+              @if (limit != null) {
+                <button
+                  type="button"
+                  labButton
+                  text="gy.unlimit"
+                  [attr.aria-label]="item(id) + ' · ' + t('unlimit')"
+                  (click)="setResourceLimit(id)"
+                ></button>
+              }
+            </div>
+          }
+        </div>
       </details>
       <details class="staffing limits">
         <summary [class.warn]="here.overLimit">
@@ -382,20 +504,30 @@
               <b [class.warn]="l.limit !== undefined && l.count > l.limit"
                 >{{ name(facility.name) }} × {{ l.count }}</b
               >
+              <span class="field">
+                {{ t('maxCount') }}
+                <lab-gy-limit
+                  [label]="name(facility.name) + ' · ' + t('maxCount')"
+                  [value]="l.limit"
+                  [placeholder]="t('unlimited')"
+                  (valueChange)="setLimit(l.id, $event)"
+                />
+              </span>
               @if (l.limit !== undefined) {
-                <span class="field"
-                  >{{ t('maxCount') }}
-                  <lab-gy-number
-                    [label]="name(facility.name) + t('maxCount')"
-                    [value]="l.limit"
-                    (changed)="setLimit(l.id, $event)"
-                  />
-                </span>
-                <button (click)="setLimit(l.id)">{{ t('unlimit') }}</button>
+                <button
+                  type="button"
+                  labButton
+                  text="gy.unlimit"
+                  [attr.aria-label]="name(facility.name) + ' · ' + t('unlimit')"
+                  (click)="setLimit(l.id)"
+                ></button>
               } @else {
-                <button (click)="setLimit(l.id, l.initial)">
-                  {{ t('setLimit') }} {{ l.initial }}
-                </button>
+                <button
+                  type="button"
+                  labButton
+                  [text]="t('setLimit') + ' ' + l.initial"
+                  (click)="setLimit(l.id, l.initial)"
+                ></button>
               }
               @if (l.proposal) {
                 <small>{{ t('seenLimit') }} {{ l.proposal }}</small>
@@ -454,7 +586,7 @@
         </p>
       }
       <div class="scroll">
-        <table class="ledger production">
+        <table class="lab-table ledger production">
           <thead>
             <tr>
               @for (
@@ -573,6 +705,12 @@
                   </td>
                   <td class="cell-made" [attr.data-label]="t('made')">
                     {{ number(line.output) }}
+                    @let limit = d.resourceLimits?.[f.item];
+                    @if (limit != null) {
+                      <small [title]="t('resourceLimit')"
+                        >≤ {{ number(limit) }}{{ t('minute') }}</small
+                      >
+                    }
                     @if (b.productionLimit !== undefined) {
                       <small class="warn"
                         >{{ t('productionLimit') }} ≤
@@ -590,9 +728,12 @@
                   </td>
                 } @else {
                   <td class="cell-interregional" colspan="4">
-                    <button (click)="tab('routes')">
-                      {{ t('importOnly') }} →
-                    </button>
+                    <button
+                      type="button"
+                      labButton
+                      [text]="t('importOnly') + ' →'"
+                      (click)="tab('routes')"
+                    ></button>
                   </td>
                 }
                 <td
@@ -651,7 +792,7 @@
     @case ('warehouse') {
       <p class="note">{{ t('warehouseHelp') }}</p>
       <div class="scroll">
-        <table class="ledger warehouse">
+        <table class="lab-table ledger warehouse">
           <thead>
             <tr>
               @for (
@@ -696,6 +837,12 @@
                 </td>
                 <td class="cell-made" [attr.data-label]="t('made')">
                   {{ number(b.made) }}
+                  @let limit = d.resourceLimits?.[f.item];
+                  @if (limit != null) {
+                    <small [title]="t('resourceLimit')"
+                      >≤ {{ number(limit) }}{{ t('minute') }}</small
+                    >
+                  }
                   @if (b.productionLimit !== undefined) {
                     <small class="warn"
                       >{{ t('productionLimit') }} ≤
@@ -763,13 +910,20 @@
           {{ t('working') }}
         </h2>
         <button
+          type="button"
+          labButton
+          [faIcon]="icons.faPlus"
+          [text]="
+            t('addTruck') +
+            ' (' +
+            p.fleet.length +
+            '/' +
+            region.trade.truckLimit +
+            ')'
+          "
           (click)="addTruck()"
           [disabled]="p.fleet.length >= region.trade.truckLimit"
-        >
-          + {{ t('addTruck') }} ({{ p.fleet.length }}/{{
-            region.trade.truckLimit
-          }})
-        </button>
+        ></button>
       </div>
       <p class="note">
         {{ t('routesHelp') }}
@@ -808,12 +962,13 @@
                 </select>
               </label>
               <button
+                type="button"
+                labButton
+                [faIcon]="icons.faArrowRightArrowLeft"
                 [attr.aria-label]="t('reverse') + v.truck"
                 [title]="t('reverse')"
                 (click)="changeRoute(v.truck, { from: r.to, to: r.from })"
-              >
-                ⇄
-              </button>
+              ></button>
               <label
                 >{{ t('to') }}
                 <select
@@ -902,11 +1057,27 @@
                 </span>
               }
             </div>
-            <button (click)="assign(v.truck, false)">{{ t('stop') }}</button>
+            <button
+              type="button"
+              labButton
+              text="gy.stop"
+              (click)="assign(v.truck, false)"
+            ></button>
           } @else {
             <span>{{ t('idle') }}</span>
-            <button (click)="assign(v.truck, true)">+ {{ t('route') }}</button>
-            <button (click)="removeTruck(v.truck)">{{ t('remove') }}</button>
+            <button
+              type="button"
+              labButton
+              text="gy.route"
+              [faIcon]="icons.faPlus"
+              (click)="assign(v.truck, true)"
+            ></button>
+            <button
+              type="button"
+              labButton
+              text="gy.remove"
+              (click)="removeTruck(v.truck)"
+            ></button>
           }
         </section>
       }
@@ -915,7 +1086,7 @@
       @let cash = p.treasury;
       <h2>{{ item('dust') }} · {{ t('minute') }} ◇</h2>
       <div class="scroll">
-        <table class="ledger economy">
+        <table class="lab-table ledger economy">
           <thead>
             <tr>
               @for (
@@ -940,9 +1111,12 @@
               @let local = p.sites[s.id]; @let b = totals.sites[s.id];
               <tr>
                 <td class="cell-site">
-                  <button (click)="tab('production', s.id)">
-                    {{ name(s.name) }} →
-                  </button>
+                  <button
+                    type="button"
+                    labButton
+                    [text]="name(s.name) + ' →'"
+                    (click)="tab('production', s.id)"
+                  ></button>
                 </td>
                 <td class="cell-echoling" [attr.data-label]="t('echoling')">
                   {{ local.population.echoling }}
@@ -960,7 +1134,7 @@
                   {{ b.lines['component'].count }}
                 </td>
                 <td class="cell-research" [attr.data-label]="t('research')">
-                  {{ local.researchSpeed * 100 }}%
+                  {{ number(research()) }}%
                 </td>
                 <td class="cell-gear" [attr.data-label]="t('gear')">
                   {{ number(b.balances['component'].made * 60) }}
@@ -988,16 +1162,18 @@
         } @else {
           <div class="row">
             <button
+              type="button"
+              labButton
+              text="gy.gearSet"
               class="set-component-targets"
               (click)="setGearTargets(targets.changes)"
-            >
-              {{ t('gearSet') }}
-            </button>
+            ></button>
             <small>{{ t('gearSetHelp') }}</small>
           </div>
         }
       }
       <p class="note">{{ t('incomeHelp') }}</p>
+      <ng-container [ngTemplateOutlet]="researchPanel" />
       @if (readings().length > 1) {
         <details class="detail frames">
           <summary>
@@ -1007,7 +1183,7 @@
           </summary>
           <p class="note">{{ t('hudHelp') }}</p>
           <div class="scroll">
-            <table class="ledger readings">
+            <table class="lab-table ledger readings">
               <thead>
                 <tr>
                   <th>{{ t('hudSource') }}</th>
@@ -1034,9 +1210,10 @@
                       } @else {
                         <b>{{ t('hudCurrent') }}</b>
                       }
-                      @if (row.researchSpeed) {
+                      @if (row.researchSpeed !== undefined) {
                         <small class="lab-speed"
-                          >{{ t('lab') }} {{ row.researchSpeed * 100 }}%</small
+                          >{{ t('lab') }}
+                          {{ number(row.researchSpeed * 100) }}%</small
                         >
                       }
                     </td>
@@ -1057,9 +1234,12 @@
                     }
                     <td [attr.data-label]="t('hudIncome')">
                       @if (row.income !== null) {
-                        +{{ row.income }}<small>{{ row.balance }}</small>
+                        +{{ row.income }}
                       } @else {
                         <small [title]="t('notVisible')">—</small>
+                      }
+                      @if (row.balance !== null) {
+                        <small>{{ row.balance }}</small>
                       }
                     </td>
                     @if (row.products; as observed) {
@@ -1170,7 +1350,12 @@
                   >{{ item(input[0]) }} +{{ input[1] * housing() }}</span
                 >
               }
-              <button (click)="addHomes(j)">{{ t('addDemand') }}</button>
+              <button
+                type="button"
+                labButton
+                text="gy.addDemand"
+                (click)="addHomes(j)"
+              ></button>
               <a [href]="source(level.source)" target="_blank" rel="noopener"
                 >{{ level.source }} ↗</a
               >
@@ -1204,15 +1389,24 @@
           }
         </div>
         <div class="row">
-          <button (click)="money('price', region.shop.discounted)">
-            {{ t('discount') }} {{ number(region.shop.discounted) }}
-          </button>
-          <button (click)="money('price', region.shop.price)">
-            {{ t('regular') }} {{ number(region.shop.price) }}
-          </button>
-          <button (click)="money('balance', region.shop.balance)">
-            {{ t('shopBalance') }} {{ number(region.shop.balance) }}
-          </button>
+          <button
+            type="button"
+            labButton
+            [text]="t('discount') + ' ' + number(region.shop.discounted)"
+            (click)="money('price', region.shop.discounted)"
+          ></button>
+          <button
+            type="button"
+            labButton
+            [text]="t('regular') + ' ' + number(region.shop.price)"
+            (click)="money('price', region.shop.price)"
+          ></button>
+          <button
+            type="button"
+            labButton
+            [text]="t('shopBalance') + ' ' + number(region.shop.balance)"
+            (click)="money('balance', region.shop.balance)"
+          ></button>
         </div>
         <div class="row">
           <span
@@ -1259,10 +1453,11 @@
             @if (estimate.overflow) {
               @if (estimate.extra) {
                 <button
+                  type="button"
+                  labButton
+                  [text]="t('extra') + ' +' + estimate.extra"
                   (click)="money('purchase', cash.purchase + estimate.extra)"
-                >
-                  {{ t('extra') }} +{{ estimate.extra }}
-                </button>
+                ></button>
               }
               @if (estimate.risk) {
                 <span class="warn"
@@ -1481,7 +1676,7 @@
           <div class="detail">
             <h2>{{ t('bySite') }} · {{ item(f.item) }}</h2>
             <div class="scroll">
-              <table class="ledger">
+              <table class="lab-table ledger">
                 <thead>
                   <tr>
                     @for (
@@ -1506,9 +1701,12 @@
                     @let b = totals.sites[s.id].balances[f.item];
                     <tr [class.loss]="b.net < 0">
                       <td class="cell-site">
-                        <button (click)="tab('warehouse', s.id)">
-                          {{ name(s.name) }} →
-                        </button>
+                        <button
+                          type="button"
+                          labButton
+                          [text]="name(s.name) + ' →'"
+                          (click)="tab('warehouse', s.id)"
+                        ></button>
                       </td>
                       <td [attr.data-label]="t('made')">
                         {{ number(b.made) }}
@@ -1555,12 +1753,14 @@
           </div>
           <div class="detail adjust">
             <h2>{{ t('adjust') }}</h2>
-            <p>{{ t('adjustHelp') }}</p>
             @if (f.research) {
-              <ng-container [ngTemplateOutlet]="cyclesPanel" />
+              <p>{{ t('adjustResearch') }}</p>
+              <ng-container [ngTemplateOutlet]="researchPanel" />
+            } @else {
+              <p>{{ t('adjustHelp') }}</p>
             }
             <div class="row">
-              @for (field of formulaKeys; track field) {
+              @for (field of formulaKeys(); track field) {
                 <span class="field"
                   >{{ t(field) }}
                   <lab-gy-number
@@ -1600,12 +1800,20 @@
                     (changed)="coefficient('inputs', $event, input[0])"
                 /></span>
               }
-              <button [disabled]="!p.changes[f.item]" (click)="resetRecipe()">
-                {{ t('restore') }}
-              </button>
-              <button class="primary" (click)="tab('production')">
-                {{ t('returnTo') }} {{ name(site().name) }} →
-              </button>
+              <button
+                type="button"
+                labButton
+                text="gy.restore"
+                [disabled]="!p.changes[f.item]"
+                (click)="resetRecipe()"
+              ></button>
+              <button
+                type="button"
+                labButton
+                color="brand"
+                [text]="t('returnTo') + ' ' + name(site().name) + ' →'"
+                (click)="tab('production')"
+              ></button>
             </div>
           </div>
           <div class="detail">
@@ -1631,5 +1839,4 @@
       </div>
     }
   }
-  <footer>{{ region.version }} · {{ t('disclaimer') }}</footer>
-</main>
+</ng-template>

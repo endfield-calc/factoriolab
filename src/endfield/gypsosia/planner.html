@@ -1,0 +1,440 @@
+@if (manual()) {
+  <lab-gypsosia-editor
+    [data]="data()"
+    [initial]="draft()"
+    [transferNote]="transferNote()"
+    (leave)="manual.set(false)"
+  />
+} @else {
+  @let l = ui();
+  @let g = goals();
+  <ng-template #settings>
+    <lab-accordion class="settings" [multi]="true">
+      <lab-accordion-item text="game">
+        <ng-template>
+          <div class="gap-1 flex items-center">
+            <lab-icon value="endfield" type="system" aria-hidden="true" />
+            <span class="grow">{{ 'options.game.endfield' | translate }}</span>
+          </div>
+          <span class="text-sm text-gray-300">{{ data().version }}</span>
+          <p class="text-sm text-gray-300">{{ 'gy.disclaimer' | translate }}</p>
+        </ng-template>
+      </lab-accordion-item>
+      <lab-accordion-item
+        text="settings.factory"
+        [note]="l.name(data().name)"
+        [expanded]="true"
+      >
+        <ng-template>
+          <lab-form-field label="autoGy.researchLevel">
+            <lab-select
+              [options]="choices().research"
+              [value]="g.researchLevel"
+              (valueChange)="
+                $event != null && change({ researchLevel: $event })
+              "
+            />
+          </lab-form-field>
+          <lab-form-field label="autoGy.vehicles">
+            <lab-select
+              [options]="choices().trucks"
+              [value]="g.trucks"
+              (valueChange)="$event != null && change({ trucks: $event })"
+            />
+          </lab-form-field>
+          <lab-form-field label="autoGy.capacity">
+            <lab-select
+              [options]="choices().capacities"
+              [value]="g.capacity"
+              [disabled]="!g.trucks"
+              (valueChange)="$event != null && change({ capacity: $event })"
+            />
+          </lab-form-field>
+          <lab-form-field label="autoGy.housingType">
+            <lab-select
+              [options]="choices().housing"
+              [value]="g.housing"
+              (valueChange)="$event != null && change({ housing: $event })"
+            />
+          </lab-form-field>
+          <lab-form-field label="autoGy.annexYield">
+            <lab-select
+              [options]="choices().yields"
+              [value]="g.annexYield"
+              (valueChange)="$event != null && change({ annexYield: $event })"
+            />
+          </lab-form-field>
+        </ng-template>
+      </lab-accordion-item>
+    </lab-accordion>
+  </ng-template>
+  <lab-region-workspace
+    #workspace
+    [settings]="settings"
+    (goals)="focusGoals()"
+    [attr.inert]="restoring() ? '' : null"
+  >
+    <div workspaceActions class="gap-1 sm:gap-2 flex flex-wrap items-center">
+      <button
+        type="button"
+        labButton
+        class="share"
+        [faIcon]="icons.faShareNodes"
+        text="autoGy.share"
+        [disabled]="!valid()"
+        (click)="share()"
+      ></button>
+      <button
+        type="button"
+        labButton
+        class="manual"
+        [disabled]="
+          issue() === 'calculating' || (g.targets.length > 0 && !valid())
+        "
+        [faIcon]="icons.faClipboardCheck"
+        [text]="
+          build() || issue() === 'calculating'
+            ? 'autoGy.manual'
+            : 'autoGy.manualBrowse'
+        "
+        (click)="openManual()"
+        [title]="l.t(build() ? 'manualCopy' : 'manualSaved')"
+      ></button>
+    </div>
+    <lab-accordion workspaceOptions [multi]="true">
+      <lab-accordion-item
+        text="autoGy.openSites"
+        [note]="g.sites.length + ' / ' + data().sites.length"
+      >
+        <ng-template>
+          <div class="gap-x-3 flex flex-wrap">
+            @for (s of data().sites; track s.id) {
+              <lab-checkbox
+                [label]="l.name(s.name)"
+                [value]="g.sites.includes(s.id)"
+                [disabled]="requiredSite(s.id)"
+                (valueChange)="toggleSite(s.id)"
+              />
+            }
+          </div>
+          <p class="text-sm text-gray-300">{{ l.t('sitesHelp') }}</p>
+        </ng-template>
+      </lab-accordion-item>
+      <lab-accordion-item
+        #resourcePanel
+        controlId="gy-resource-limits"
+        text="autoGy.resourceLimits"
+        [note]="limitsNote()"
+      >
+        <ng-template>
+          <lab-gypsosia-resources
+            [ui]="l"
+            [goals]="g"
+            [ledger]="build()?.ledger"
+            (changed)="change($event(goals()))"
+          />
+        </ng-template>
+      </lab-accordion-item>
+      <lab-accordion-item text="endfield.guide.title">
+        <ng-template>
+          <p>{{ l.t('preview') }}</p>
+          <p>{{ l.t('houseNote') }}</p>
+          <p>{{ l.t('channelNote') }}</p>
+          <p>{{ l.t('transportNote') }}</p>
+        </ng-template>
+      </lab-accordion-item>
+    </lab-accordion>
+    @if (notice()) {
+      <div
+        class="notice gap-2 px-1 py-2 sm:px-3 lg:px-6 flex flex-wrap items-center"
+        role="status"
+      >
+        {{ l.t(notice()) }}
+        @if (link()) {
+          <input
+            class="input min-w-0 flex-1"
+            readonly
+            [value]="link()"
+            [attr.aria-label]="l.t('share')"
+            #copy
+            (focus)="copy.select()"
+          />
+        }
+        <button
+          type="button"
+          class="ms-auto"
+          labButton
+          [faIcon]="icons.faXmark"
+          [border]="false"
+          [attr.aria-label]="l.t('close')"
+          (click)="notice.set('')"
+        ></button>
+      </div>
+    }
+    <lab-objective-panel
+      #goalsTitle
+      tabindex="-1"
+      [attr.aria-label]="l.t('goals')"
+    >
+      <div class="targets max-w-3xl gap-1 sm:gap-2 flex w-full flex-col">
+        <div class="columns text-sm text-gray-300">
+          <span class="px-1 md:block hidden">{{
+            'objectives.target' | translate
+          }}</span>
+          <span class="px-1">{{ 'objectives.quantity' | translate }}</span>
+          <span class="px-1">{{ 'objectives.units' | translate }}</span>
+          <span class="px-1">{{ l.t('site') }}</span>
+        </div>
+        @if (rows().length) {
+          <div
+            cdkDropList
+            class="gap-1 sm:gap-2 flex flex-col"
+            (cdkDropListDropped)="drop($event)"
+          >
+            @for (row of rows(); track row.key; let i = $index) {
+              @let target = row.goal;
+              @let name = l.item(target.item);
+              <div
+                cdkDrag
+                cdkDragLockAxis="y"
+                cdkDragBoundary=".cdk-drop-list"
+                class="columns goal"
+                [cdkDragDisabled]="rows().length < 2"
+              >
+                <button
+                  type="button"
+                  class="product md:col-span-1 col-span-full"
+                  labButton
+                  cdkDragHandle
+                  [faIcon]="rows().length > 1 ? icons.faGrip : undefined"
+                  [text]="
+                    name +
+                    (l.temporary(target.item)
+                      ? ' ' + l.temporary(target.item)
+                      : '')
+                  "
+                  [attr.title]="name"
+                  [attr.aria-label]="l.t('changeGoal') + ' ' + name"
+                  rounded="start"
+                  (click)="choose(i)"
+                >
+                  @if (isResident(target.item)) {
+                    <fa-icon
+                      labButtonIcon
+                      class="w-8 shrink-0 justify-center"
+                      [icon]="icons.faPeopleGroup"
+                    />
+                  } @else {
+                    <span
+                      labButtonIcon
+                      class="tile"
+                      [style.background-position]="l.tile(target.item)"
+                    ></span>
+                  }
+                </button>
+                <lab-input-number
+                  class="amount md:-ms-px min-w-0"
+                  [class.ng-invalid]="!validAmount(target.item, target.amount)"
+                  [ariaLabel]="name + ' ' + l.goalUnit(target.item)"
+                  rounded="none"
+                  [buttons]="true"
+                  [minimum]="row.min"
+                  [maximum]="row.max"
+                  [value]="row.amount"
+                  (valueChange)="
+                    $event && edit(i, { amount: $event.toNumber() })
+                  "
+                />
+                <span
+                  class="input square max-sm:text-sm -ms-px flex items-center"
+                  >{{ l.goalUnit(target.item) }}</span
+                >
+                @if (regionOnly(target.item)) {
+                  <span class="place input square -ms-px flex items-center">{{
+                    l.t('region')
+                  }}</span>
+                } @else {
+                  <lab-select
+                    class="place min-w-0 -ms-px"
+                    rounded="none"
+                    [attr.aria-label]="
+                      l.t(
+                        isSettlementGoal(target.item) ? 'site' : 'destination'
+                      ) +
+                      ' ' +
+                      name
+                    "
+                    [options]="places()"
+                    [value]="target.site"
+                    (valueChange)="$event != null && edit(i, { site: $event })"
+                  />
+                }
+                <button
+                  type="button"
+                  labButton
+                  class="remove -ms-px"
+                  [faIcon]="icons.faXmark"
+                  rounded="end"
+                  [attr.aria-label]="l.t('remove') + ' ' + name"
+                  (click)="remove(i)"
+                ></button>
+              </div>
+            }
+          </div>
+        }
+        <div class="columns">
+          <button
+            type="button"
+            labButton
+            color="brand"
+            class="add md:col-span-1 col-span-full"
+            [faIcon]="icons.faPlus"
+            text="autoGy.add"
+            [disabled]="g.targets.length >= 64"
+            (click)="choose()"
+          ></button>
+        </div>
+      </div>
+      @if (g.targets.length) {
+        <p class="hint text-sm text-gray-300">
+          @if (wantsGoods()) {
+            {{ l.t('net') }}
+          }
+          @if (needs()?.gear || needs()?.dust) {
+            {{ l.t('jointOutputs') }}
+          }
+          @if (wantsResidents()) {
+            {{ l.t('headcount') }}
+          }
+          @if (wantsHomes()) {
+            {{
+              l.t('fullHomes', {
+                echoling: capacityFor('echolingHomes'),
+                songseeker: capacityFor('songseekerHomes'),
+              })
+            }}
+          }
+          @if (wantsFree()) {
+            {{ l.t('afterJobs') }}
+          }
+          @if (overlapping()) {
+            {{ l.t('additive') }}
+          }
+        </p>
+      }
+    </lab-objective-panel>
+    @if (previous(); as before) {
+      <div
+        class="comparison px-1 py-2 sm:px-3 lg:px-6 gap-x-4 gap-y-1 flex flex-wrap items-center"
+      >
+        <span>{{ l.t('replanned') }}</span>
+        @if (build(); as current) {
+          <span
+            >{{ l.item('dust') }}
+            {{ l.delta(current.ledger.income - before.income)
+            }}{{ l.unit('dust') }}</span
+          >
+          @if (before.gear) {
+            <span
+              >{{ l.item('component') }}
+              {{ l.delta(current.ledger.gearPerHour - before.gear)
+              }}{{ l.unit('component') }}</span
+            >
+          }
+          <span
+            >{{ l.t('jobs') }}
+            {{ l.delta(current.overview.employed - before.jobs) }}</span
+          >
+        }
+        <button type="button" class="link" (click)="change(before.goals)">
+          {{ l.t('undoGrowth') }}
+        </button>
+      </div>
+    }
+    <lab-factory-panel [(view)]="view">
+      @if (build(); as result) {
+        <lab-gypsosia-outcomes
+          [ui]="l"
+          [value]="result.overview"
+          [canAdd]="g.targets.length < 64"
+          [hasIncomeGoal]="!!needs()?.dust"
+          (add)="addGoal($event)"
+        />
+        <lab-gypsosia-freight
+          [ui]="l"
+          [goals]="g"
+          [plan]="result.plan"
+          [ledger]="result.ledger"
+          (limits)="showLimits()"
+        />
+        @let selected = view();
+        @if (selected === 'flow') {
+          <lab-gypsosia-flow
+            [(detailed)]="showDetails"
+            [graph]="result.graph"
+            [ui]="l"
+            [plan]="result.plan"
+          />
+        } @else {
+          <lab-gypsosia-build
+            [view]="selected"
+            [ui]="l"
+            [goals]="g"
+            [plan]="result.plan"
+            [ledger]="result.ledger"
+            [graph]="result.graph"
+            [overview]="result.overview"
+            (expand)="expand($event)"
+          />
+        }
+      } @else {
+        <div
+          class="status py-3 gap-2 flex flex-wrap items-center text-gray-300"
+          role="status"
+          [class.warn]="issue() !== 'empty' && issue() !== 'calculating'"
+        >
+          <span>{{
+            l.t(issue(), { level: g.researchLevel, rate: maximum() })
+          }}</span>
+          @if (issue() === 'limited' || issue() === 'invalidLimit') {
+            <button
+              type="button"
+              labButton
+              text="autoGy.resourceLimits"
+              (click)="showLimits()"
+            ></button>
+          }
+          @if (issue() === 'error' || issue() === 'timeout') {
+            <button
+              type="button"
+              labButton
+              text="autoGy.retry"
+              (click)="calculation.reload()"
+            ></button>
+          } @else if (issue() === 'empty') {
+            <button
+              type="button"
+              labButton
+              text="autoGy.example"
+              [textParams]="{ item: l.item(exampleTarget().item) }"
+              (click)="example()"
+            ></button>
+          } @else if (
+            issue() !== 'calculating' &&
+            issue() !== 'invalid' &&
+            issue() !== 'invalidLimit'
+          ) {
+            <button
+              type="button"
+              labButton
+              class="options"
+              text="autoGy.options"
+              [faIcon]="icons.faSliders"
+              (click)="workspace.showSettings()"
+            ></button>
+          }
+        </div>
+      }
+    </lab-factory-panel>
+  </lab-region-workspace>
+}

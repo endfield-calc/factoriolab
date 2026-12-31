@@ -2,9 +2,10 @@ import {
   ChangeDetectionStrategy,
   Component,
   inject,
+  input,
   model,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { RouterLink, UrlTree } from '@angular/router';
 import { faSliders, faUserGear } from '@fortawesome/free-solid-svg-icons';
 
 import { Button } from '~/components/button/button';
@@ -28,6 +29,7 @@ import { headerLinks } from './links';
 export class Header {
   protected readonly settingsStore = inject(SettingsStore);
 
+  readonly home = input<UrlTree>();
   readonly preferencesOpen = model.required<boolean>();
   readonly settingsOpen = model.required<boolean>();
   readonly settingsXlHidden = model.required<boolean>();

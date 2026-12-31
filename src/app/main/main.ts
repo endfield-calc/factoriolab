@@ -5,15 +5,8 @@ import {
   inject,
 } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
-import {
-  faDatabase,
-  faDiagramProject,
-  faList,
-} from '@fortawesome/free-solid-svg-icons';
 
 import manifest from '/public/endfield/product.json';
-import { TabData } from '~/components/tabs/tab-data';
-import { Tabs } from '~/components/tabs/tabs';
 import { Release } from '~/data/release';
 import { BaseCalculation } from '~/endfield/bases/base-calculation';
 import { BaseEditor } from '~/endfield/bases/base-editor';
@@ -23,10 +16,11 @@ import { EndfieldResources } from '~/endfield/ui/resources';
 import { ObjectivesStore } from '~/state/objectives/objectives-store';
 import { TranslatePipe } from '~/translate/translate-pipe';
 
-import { Header } from './header/header';
+import { FactoryPanel } from './factory-panel';
 import { Objectives } from './objectives/objectives';
 import { Preferences } from './preferences/preferences';
 import { Settings } from './settings/settings';
+import { Workspace } from './workspace';
 
 @Component({
   selector: 'lab-main',
@@ -35,12 +29,12 @@ import { Settings } from './settings/settings';
     BaseEditor,
     EndfieldGuide,
     EndfieldResources,
-    Header,
     Objectives,
     Preferences,
     Settings,
-    Tabs,
+    FactoryPanel,
     TranslatePipe,
+    Workspace,
   ],
   templateUrl: './main.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -58,19 +52,4 @@ export class Main {
       ? this.baseCalculation.result()
       : this.objectivesStore.matrixResult(),
   );
-  protected readonly tabs: TabData[] = [
-    { label: 'app.list', value: 'list', routerLink: 'list', faIcon: faList },
-    {
-      label: 'app.flow',
-      value: 'flow',
-      routerLink: 'flow',
-      faIcon: faDiagramProject,
-    },
-    {
-      label: 'app.data',
-      value: 'data',
-      routerLink: 'data',
-      faIcon: faDatabase,
-    },
-  ];
 }

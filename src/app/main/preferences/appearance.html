@@ -1,0 +1,54 @@
+<lab-form-field label="preferences.language">
+  <a action class="link text-sm" [href]="product.readmeUrl" target="_blank">{{
+    'preferences.helpTranslate' | translate
+  }}</a>
+  <lab-select
+    [options]="languageOptions"
+    [value]="preferences().language"
+    (valueChange)="apply({ language: $event })"
+  ></lab-select>
+</lab-form-field>
+
+<lab-form-field label="preferences.theme">
+  <lab-select
+    [options]="themeOptions"
+    [value]="preferences().theme"
+    (valueChange)="apply({ theme: $event })"
+  ></lab-select>
+</lab-form-field>
+
+@if (preferences().theme === 'endfield') {
+  <lab-checkbox
+    label="preferences.showBackgroundArt"
+    [value]="preferences().showBackgroundArt"
+    (valueChange)="apply({ showBackgroundArt: $event })"
+  ></lab-checkbox>
+} @else {
+  <lab-form-field label="preferences.hue">
+    <lab-hue
+      [value]="preferences().hue"
+      (valueChange)="apply({ hue: $event })"
+    ></lab-hue>
+  </lab-form-field>
+
+  <lab-form-field label="preferences.chroma">
+    <lab-hue
+      [max]="200"
+      [value]="preferences().chroma"
+      (valueChange)="apply({ chroma: $event })"
+    ></lab-hue>
+  </lab-form-field>
+
+  <lab-form-field label="preferences.backgroundLightness">
+    <lab-background-lightness
+      [value]="preferences().backgroundLightness"
+      (valueChange)="apply({ backgroundLightness: $event })"
+    ></lab-background-lightness>
+  </lab-form-field>
+}
+
+<lab-checkbox
+  label="preferences.pinObjectives"
+  [value]="preferences().pinObjectives"
+  (valueChange)="apply({ pinObjectives: $event })"
+></lab-checkbox>

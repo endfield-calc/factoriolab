@@ -1,3 +1,13 @@
+/* Keep the same viewport width before and after drawing the graph. Only
+   the document scrolls, with no visible track beside the planning canvas. */
+html:has(lab-gypsosia-planner) {
+  scrollbar-width: none;
+}
+
+html:has(lab-gypsosia-planner)::-webkit-scrollbar {
+  display: none;
+}
+
 /* Use the same palette for the app shell, CDK overlays and SVG labels. */
 [data-theme='endfield'] {
   --color-ground-950: #16191c;
@@ -44,7 +54,7 @@
   }
 
   [labheader] a:not([target])::after,
-  lab-main main > div:last-child > span:first-child::before {
+  lab-workspace main > div:last-child > span:first-child::before {
     display: inline-block;
     transform: skewX(-32deg);
     margin-inline-end: 0.6rem;
@@ -54,7 +64,7 @@
     content: '';
   }
 
-  lab-main h2 {
+  lab-workspace h2 {
     border-inline-start: 0.3rem solid var(--color-brand-400);
     padding-inline-start: 0.6rem;
     font-weight: 700;
@@ -66,7 +76,8 @@
   }
 
   /* Fade the scene before the first row of resource inputs. */
-  lab-base-editor {
+  lab-base-editor,
+  .base-controls {
     background:
       linear-gradient(transparent 7rem, var(--color-ground-950) 18rem),
       linear-gradient(95deg, #16191cf7, #16191ccc 25%, transparent 80%),
@@ -76,18 +87,32 @@
       border-color: #ffffff45;
       background: linear-gradient(90deg, #10121480, transparent);
 
+      > span + span {
+        text-shadow:
+          0 1px 3px #000,
+          0 0 5px #000;
+      }
+
       &:hover {
         background-color: #12151855;
         color: var(--color-brand-400);
       }
     }
 
-    > [role='group'] {
+    > [role='group'],
+    lab-base-modes > [role='group'] {
       gap: 0.15rem;
 
-      button {
+      button,
+      a {
         min-width: 8rem;
         font-weight: 600;
+
+        @media (width < 30rem) {
+          padding-inline: 0.5rem;
+          min-width: 0;
+          font-size: 0.875rem;
+        }
       }
     }
 
@@ -98,7 +123,8 @@
 
   aside lab-accordion-item > button[aria-controls],
   lab-base-editor [aria-pressed='true'],
-  :is(lab-landing, lab-base-editor, lab-objectives) [color='brand'] {
+  :is(lab-landing, lab-base-editor, .base-controls, lab-objective-panel)
+    [color='brand'] {
     background: var(--color-brand-400);
     color: var(--color-gray-950);
     font-weight: 700;
@@ -113,9 +139,9 @@
     --color-white: var(--color-gray-950);
   }
 
-  lab-objectives,
+  lab-objective-panel,
   .lab-table,
-  lab-main > aside {
+  lab-workspace > aside {
     border-color: var(--color-gray-600);
     background: var(--ef-panel);
   }

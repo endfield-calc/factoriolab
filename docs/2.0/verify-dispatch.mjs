@@ -13,22 +13,28 @@ const region = JSON.parse(
 
 const cases = {
   five: {
-    hash: '2145cbf8d48521e51061c17b0c48b9347defd06e988d6e4d8437bcf59f1d3d8f',
+    hash: 'b34cb9eb6660ace4ec0f702e329338957cb945ce35ae7f4334a4a1b027181a44',
     visited: 12673024,
     score: 3215,
     tied: 14,
+    jobs: 304,
+    slots: 25,
   },
   double: {
-    hash: 'a74496c3d375876b962af7620385d6b7148170d30f95dbb175f1284a9fa91d44',
+    hash: 'ae755ee1ab68473d5c517f5979bcca111823e222e12b2b8e18f89731e08c8fad',
     visited: 12673024,
     score: 3241,
     tied: 8,
+    jobs: 307,
+    slots: 21,
   },
   settled: {
-    hash: '245a98c2f38fe3cc51cb500139a2f933b122a13e83cd205a2216580085befbed',
+    hash: '6d90e59bf4243e76bf54886088b0d2617cf0c2b443d61d921952919216e1cf31',
     visited: 21886976,
     score: 3338,
     tied: 27,
+    jobs: 317,
+    slots: 18,
   },
 };
 const sites = ['rift', 'pillars', 'citadel'];
@@ -70,7 +76,7 @@ function fingerprint(id, plan) {
       region.trade.capacities,
       region.trade.truckLimit,
     ],
-    speeds: region.researchSpeeds,
+    channels: region.research.channels,
     settings,
     districts: sites.map((site) => {
       const { machines, stock, vacancies, ...fixed } = districts[site];
@@ -80,13 +86,20 @@ function fingerprint(id, plan) {
   return createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
 }
 
-assert.equal(region.schemaVersion, 2);
+assert.equal(region.schemaVersion, 3);
+assert.equal(region.version, '2.0-preview.20261231');
+assert.deepEqual(region.research.channels, [
+  { capacity: 20, percent: 5 },
+  { capacity: 100, percent: 0.5 },
+  { capacity: 200, percent: 0.25 },
+]);
+assert.ok(!Object.hasOwn(region, 'researchCycles'));
 assert.deepEqual(
   region.sites.map((s) => s.id),
   sites,
 );
 assert.deepEqual([region.trade.slotSize, region.trade.seconds], [6, 60]);
-assert.deepEqual(region.trade.capacities, [6, 8]);
+assert.deepEqual(region.trade.capacities, [4, 6, 8]);
 assert.ok(region.trade.truckLimit >= 5);
 assert.equal(new Set(goods).size, 16);
 assert.equal(
@@ -116,6 +129,7 @@ assert.deepEqual(
 );
 
 function prepare(plan) {
+  // The new four-slot option does not change the fleet in these three cases.
   assert.deepEqual([...plan.fleet].sort(), [6, 6, 6, 8, 8]);
   assert.deepEqual(Object.keys(plan.sites).sort(), [...sites].sort());
   const recipes = region.recipes.map((f) => ({
@@ -128,7 +142,21 @@ function prepare(plan) {
   const lab = recipes.find((f) => f.item === 'component');
   assert.ok(lab.research && lab.jobs === 0 && lab.machine === 'lab');
   assert.deepEqual(lab.inputs, {});
-  assert.ok(lab.quantity > 0 && lab.seconds > 0);
+  assert.deepEqual([lab.quantity, lab.seconds], [1, 120]);
+
+  // Each snapshot has enough residents to fill every unlocked channel.
+  // No assumption about the ordering of partially filled channels is needed.
+  assert.equal(plan.researchLevel, 3);
+  const people = Object.values(plan.sites).reduce(
+    (n, d) => n + d.population.echoling + d.population.songseeker,
+    0,
+  );
+  assert.equal(people, 535);
+  const channels = region.research.channels.slice(0, plan.researchLevel);
+  assert.ok(people >= channels.reduce((n, c) => n + c.capacity, 0));
+  const percent = channels.reduce((n, c) => n + c.capacity * c.percent, 0);
+  assert.equal(percent, 200);
+  assert.equal((3600 * lab.quantity * percent) / (lab.seconds * 100), 60);
 
   // Eliminate only the isolated laboratory. All remaining rates must be
   // integer multiples of the six units per minute carried in one slot.
@@ -161,7 +189,7 @@ function prepare(plan) {
     assert.deepEqual(d.facilityLimits ?? {}, {});
     assert.deepEqual(d.paused ?? {}, {});
     assert.ok(Object.values(d.plotEfficiency ?? {}).every((q) => q === 100));
-    assert.ok(region.researchSpeeds.includes(d.researchSpeed));
+    assert.ok(!Object.hasOwn(d, 'researchSpeed'));
     const target = { ...d.demand };
     for (const [name, n] of Object.entries(d.homes ?? {})) {
       const level = region.housing.levels.find((l) => l.id === name);
@@ -169,11 +197,9 @@ function prepare(plan) {
       for (const [item, q] of Object.entries(level.demand))
         target[item] = (target[item] ?? 0) + n * q;
     }
-    const labs = Math.ceil(
-      ((target.component ?? 0) * lab.seconds) /
-        (60 * d.researchSpeed * lab.quantity),
-    );
-    assert.ok(labs >= 0 && labs <= 9999);
+    // With no component target, zero labs meet
+    // the steady-state requirement regardless of the initial manual layout.
+    assert.equal(target.component ?? 0, 0);
     const demand = new Int32Array(size);
     for (const [item, q] of Object.entries(target)) {
       assert.ok(q >= 0 && Number.isSafeInteger(q));
@@ -423,5 +449,7 @@ for (const { id, plan, expected } of examples) {
   assert.equal(result.visited, expected.visited);
   assert.equal(result.score, expected.score);
   assert.equal(result.tied, expected.tied);
+  assert.equal(result.jobs, expected.jobs);
+  assert.equal(result.slots, expected.slots);
   console.log(id, result);
 }

@@ -1,0 +1,34 @@
+:host {
+  --edge: var(--color-gray-600);
+  --outline: var(--color-gray-700);
+  --highlight: var(--color-brand-400);
+  --less: var(--color-gray-300);
+  --dot: #ffffff18;
+  --panel: var(--ef-panel, var(--color-gray-900));
+  --base: var(--color-gray-950);
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)) 2.25rem;
+}
+
+.warn {
+  color: var(--color-complement-300);
+}
+
+@media (width < 48rem) {
+  .columns {
+    grid-template-columns:
+      minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1.2fr)
+      2.25rem;
+  }
+
+  .product {
+    margin-bottom: -1px;
+  }
+
+  .goal + .goal {
+    margin-top: 0.25rem;
+  }
+}

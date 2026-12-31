@@ -16,6 +16,22 @@ describe('LabErrorHandler', () => {
   });
 
   describe('handleError', () => {
+    it('keeps the active plan on cancellation but still reports failures', () => {
+      const log = spyOn(console, 'error');
+      const navigate = spyOn(service['router'], 'navigate');
+      const controller = new AbortController();
+      controller.abort();
+      service.handleError(controller.signal.reason);
+      expect(log).not.toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalled();
+
+      service.handleError(new DOMException('timed out', 'TimeoutError'));
+      service.handleError(
+        new HttpErrorResponse({ error: controller.signal.reason }),
+      );
+      expect(navigate).toHaveBeenCalledTimes(2);
+    });
+
     it('should log the error and navigate', () => {
       spyOn(console, 'error');
       spyOn(service['router'], 'navigate');

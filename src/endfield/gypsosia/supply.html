@@ -1,0 +1,155 @@
+@let l = ui();
+<div class="homes">
+  <h3 class="mb-2 font-semibold">{{ l.t('residents') }}</h3>
+  @for (s of overview().sites; track s.id) {
+    <details [open]="s.id === focus()" [attr.data-site]="s.id">
+      <summary>
+        <fa-icon [icon]="chevron" class="transition-transform" />
+        <strong>{{ l.site(s.id) }}</strong>
+        @for (h of s.homes; track h.type.role) {
+          @if (h.population) {
+            <span>
+              {{ l.item(h.type.role) }} {{ l.number(h.population) }} /
+              {{ l.number(h.capacity) }}
+              <b>{{ l.t('freePeople', { n: l.number(h.free) }) }}</b>
+            </span>
+          }
+        }
+        <span class="dust">+{{ l.rate('dust', s.income) }}</span>
+      </summary>
+      <div class="district">
+        <div class="housing">
+          @for (h of s.homes; track h.type.id) {
+            @if (h.count) {
+              <span
+                ><strong>{{ l.name(h.type.name) }} × {{ h.count }}</strong>
+                {{
+                  l.t('jobsVacant', {
+                    jobs: l.number(h.jobs),
+                    n: l.number(h.vacant),
+                  })
+                }}
+              </span>
+            }
+          }
+          @if (!s.homes[0].count && !s.homes[1].count) {
+            <span>{{ l.t('baseOnly', { n: s.homes[0].jobs }) }}</span>
+          }
+        </div>
+        <div class="stock">
+          @if (s.goods.length) {
+            <div class="scroll">
+              <table
+                class="lab-table w-full"
+                [attr.aria-label]="l.site(s.id) + ' · ' + l.t('residents')"
+              >
+                <thead>
+                  <tr>
+                    <th>{{ l.t('consumerRate') }}</th>
+                    @for (role of s.homes; track role.type.role) {
+                      @if (role.count) {
+                        <th>{{ l.item(role.type.role) }}</th>
+                      }
+                    }
+                    <th>{{ l.t('localShare') }}</th>
+                    <th>{{ l.t('freightShare') }}</th>
+                    <th>{{ l.t('extra') }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (line of s.goods; track line.item) {
+                    <tr [attr.data-good]="line.item">
+                      <td>
+                        <span class="thing"
+                          ><span
+                            class="tile"
+                            [style.background-position]="l.tile(line.item)"
+                          ></span
+                          >{{ l.item(line.item) }}
+                          <span class="compact">{{
+                            l.rate(line.item, line.total)
+                          }}</span></span
+                        >
+                      </td>
+                      @for (h of s.homes; track h.type.role; let i = $index) {
+                        @if (h.count) {
+                          <td>
+                            <span class="compact">{{
+                              l.item(h.type.role)
+                            }}</span>
+                            {{
+                              line.consumers[i]
+                                ? l.number(line.consumers[i])
+                                : '—'
+                            }}
+                          </td>
+                        }
+                      }
+                      <td>
+                        <span class="compact">{{ l.t('localShort') }}</span
+                        >{{ line.local ? l.number(line.local) : '—' }}
+                      </td>
+                      <td>
+                        <span class="compact">{{ l.t('received') }}</span>
+                        {{ line.imported ? l.number(line.imported) : '—' }}
+                      </td>
+                      <td [class.spare]="line.left > 0">
+                        <span class="compact">{{ l.t('extra') }}</span>
+                        {{ l.number(line.left) }}
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+          <div class="growth">
+            @for (h of s.homes; track h.type.id; let i = $index) {
+              @let item = homeKeys[i];
+              <div [attr.data-expansion]="item">
+                <strong>{{ l.item(item) }}</strong>
+                <span>
+                  @if (h.extra) {
+                    {{ l.t('spareHomes', { n: l.number(h.extra) }) }}
+                  } @else {
+                    {{ l.t('shortOne') }}
+                    @for (m of h.missing; track m.item; let last = $last) {
+                      <span
+                        >{{ l.item(m.item) }}
+                        {{ l.rate(m.item, m.amount) }}</span
+                      >{{ last ? '' : ' · ' }}
+                    }
+                  }
+                </span>
+                @if (!h.canFillNext) {
+                  <small>{{ l.t('housingLimit') }}</small>
+                } @else if (canExpand(item, s.id)) {
+                  <button
+                    type="button"
+                    labButton
+                    color="brand"
+                    class="text-sm"
+                    text="autoGy.growTo"
+                    [textParams]="{ n: h.count + 1 }"
+                    [attr.aria-label]="
+                      l.site(s.id) +
+                      ' ' +
+                      l.item(item) +
+                      ' ' +
+                      l.t('growTo', { n: h.count + 1 })
+                    "
+                    (click)="
+                      expand.emit({ item, site: s.id, amount: h.count + 1 })
+                    "
+                  ></button>
+                }
+              </div>
+            }
+          </div>
+        </div>
+        <p>{{ l.t('supplyNote') }}</p>
+      </div>
+    </details>
+  }
+  <p>{{ l.t('starterNote') }}</p>
+</div>

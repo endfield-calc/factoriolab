@@ -13,6 +13,11 @@
 
 <main class="w-xs basis-120 gap-3 flex grow flex-col">
   @if (settingsStore.modInfo()) {
+    @if (restoreFailed) {
+      <p role="status" class="text-sm text-complement-300">
+        {{ 'landing.restoreFailed' | translate }}
+      </p>
+    }
     <div class="gap-3 flex">
       <lab-form-field label="objectives.quantity" class="basis-1/2">
         <lab-input-number
@@ -40,7 +45,7 @@
     ></button>
     <a labButton text="gy.entry" routerLink="gypsosia"></a>
 
-    @if (stateOptions().length || routerSync.stored()) {
+    @if (stateOptions().length || resume()) {
       <hr class="my-4 border-gray-600" />
     }
 
@@ -58,13 +63,12 @@
       </div>
     }
 
-    @if (routerSync.stored(); as storedState) {
+    @if (resume(); as storedState) {
       <a
         labButton
         [faIcon]="faClockRotateLeft"
         text="landing.loadLastState"
         [routerLink]="storedState"
-        (click)="router.navigateByUrl(storedState)"
       ></a>
     }
 

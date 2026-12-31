@@ -11,11 +11,8 @@ import {
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { FaIconComponent } from '@fortawesome/angular-fontawesome';
 import {
-  faArrowRotateLeft,
   faArrowUpRightFromSquare,
-  faCircleInfo,
   faCopy,
   faDiagramProject,
   faEllipsisVertical,
@@ -28,10 +25,8 @@ import {
   faTrash,
   faXmark,
 } from '@fortawesome/free-solid-svg-icons';
-import { cva } from 'class-variance-authority';
 import { map } from 'rxjs';
 
-import product from '/public/endfield/product.json';
 import { Button } from '~/components/button/button';
 import { Checkbox } from '~/components/checkbox/checkbox';
 import { ColumnsDialog } from '~/components/columns-dialog/columns-dialog';
@@ -47,44 +42,30 @@ import {
   PreferencesState,
 } from '~/state/preferences/preferences-state';
 import { PreferencesStore } from '~/state/preferences/preferences-store';
-import { themeOptions } from '~/state/preferences/theme';
 import { RouterSync } from '~/state/router/router-sync';
 import { SettingsStore } from '~/state/settings/settings-store';
-import { languageOptions } from '~/translate/language';
 import { TranslatePipe } from '~/translate/translate-pipe';
 import { WindowClient } from '~/utils/window-client';
 
-import { BackgroundLightness } from './background-lightness/background-lightness';
-import { Hue } from './hue/hue';
-
-const host = cva(
-  'top-0 right-0 w-xs fixed z-6 flex h-full scrollbar-thin flex-col overflow-y-auto border-l border-gray-600 bg-ground-950 transition-transform',
-  {
-    variants: {
-      open: { false: 'translate-x-full' },
-    },
-  },
-);
+import { Appearance } from './appearance';
 
 @Component({
-  selector: 'aside[labPreferences], aside[lab-preferences]',
+  selector: 'lab-preferences',
   exportAs: 'labPreferences',
   imports: [
     FormsModule,
     CdkMenuModule,
-    FaIconComponent,
+    Appearance,
     Button,
     Checkbox,
     FormField,
-    Hue,
     Select,
     Tooltip,
     TranslatePipe,
-    BackgroundLightness,
   ],
   templateUrl: './preferences.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '[class]': 'hostClass()' },
+  host: { class: 'contents' },
 })
 export class Preferences {
   private readonly route = inject(ActivatedRoute);
@@ -96,10 +77,6 @@ export class Preferences {
   protected readonly settingsStore = inject(SettingsStore);
   private readonly windowClient = inject(WindowClient);
 
-  protected readonly product = product;
-  readonly open = signal(false);
-
-  readonly hostClass = computed(() => host({ open: this.open() }));
   readonly params = toSignal(
     this.route.queryParams.pipe(map(() => window.location.search.substring(1))),
   );
@@ -123,9 +100,7 @@ export class Preferences {
     this.preferencesStore,
   );
   protected readonly ColumnsDialog = ColumnsDialog;
-  protected readonly faArrowRotateLeft = faArrowRotateLeft;
   protected readonly faArrowUpRightFromSquare = faArrowUpRightFromSquare;
-  protected readonly faCircleInfo = faCircleInfo;
   protected readonly faCopy = faCopy;
   protected readonly faDiagramProject = faDiagramProject;
   protected readonly faEllipsisVertical = faEllipsisVertical;
@@ -136,10 +111,8 @@ export class Preferences {
   protected readonly faTrash = faTrash;
   protected readonly faXmark = faXmark;
   protected readonly FlowSettingsDialog = FlowSettingsDialog;
-  protected readonly languageOptions = languageOptions;
   protected readonly powerUnitOptions = powerUnitOptions;
   protected readonly preferences = this.preferencesStore.state;
-  protected readonly themeOptions = themeOptions;
   protected readonly glpkAlgorithmOptions = glpkAlgorithmOptions;
 
   reset(): void {

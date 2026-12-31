@@ -15,7 +15,14 @@ import {
   type Role,
   throughput,
 } from './model';
-import { cycles, localNeeds, shipmentRate, target } from './rates';
+import {
+  cycles,
+  limitedOutput,
+  localNeeds,
+  researchMultiplier,
+  shipmentRate,
+  target,
+} from './rates';
 import { supplyLimits } from './supply-limits';
 
 export const roles: Role[] = ['echoling', 'songseeker'];
@@ -245,6 +252,8 @@ function housingPlaces(
  * source tags its dependants, even across truck relays and multi-input chains. */
 export function budget(data: Region, plan: Plan): Budget {
   const recipes = formulas(data, plan);
+  const research = researchMultiplier(data, plan);
+  let gear = rational.zero;
   const sites: Record<string, DistrictBudget> = {};
   const dependencies = new Map<Balance, Balance[]>();
   function depends(source: Balance, target: Balance): void {
@@ -253,7 +262,8 @@ export function budget(data: Region, plan: Plan): Budget {
   }
   let tenths = 0;
   for (const site of data.sites) {
-    const b = staffing(data, plan.sites[site.id], recipes);
+    const district = plan.sites[site.id];
+    const b = staffing(data, district, recipes);
     tenths += Math.round(b.income * 10);
     // Keep signed balances exact until the last step. Otherwise a small real
     // shortage at a custom cycle boundary can be hidden by a display tolerance.
@@ -262,10 +272,14 @@ export function budget(data: Region, plan: Plan): Budget {
     for (const f of recipes) {
       const line = b.lines[f.item];
       if (!line.count) continue;
-      const speed = cycles(f, plan.sites[site.id]);
+      const speed = cycles(f, district, research);
       const connected = line.count - line.disconnected;
       const fullRounds = speed.mul(rational(connected));
-      const fullOutput = fullRounds.mul(rational(f.quantity));
+      const fullOutput = limitedOutput(
+        district,
+        f.item,
+        fullRounds.mul(rational(f.quantity)),
+      );
       line.full = fullOutput.toNumber();
       theoretical[f.item] = theoretical[f.item].sub(fullOutput);
       for (const [id, quantity] of Object.entries(f.inputs))
@@ -281,9 +295,14 @@ export function budget(data: Region, plan: Plan): Budget {
           ? rational(line.staff * running, f.jobs * connected)
           : rational(running),
       );
-      const output = rounds.mul(rational(f.quantity));
+      const output = limitedOutput(
+        district,
+        f.item,
+        rounds.mul(rational(f.quantity)),
+      );
       b.balances[f.item].made = line.output = output.toNumber();
       if (f.research) {
+        gear = gear.add(output);
         const balance = b.balances[f.item];
         // Rounding up even a fraction of a unit can require a whole extra lab.
         balance.labTarget = output
@@ -314,7 +333,7 @@ export function budget(data: Region, plan: Plan): Budget {
     }
     sites[site.id] = {
       ...b,
-      places: housingPlaces(data, plan.sites[site.id], b.balances, needs),
+      places: housingPlaces(data, district, b.balances, needs),
     };
   }
   let freight = 0;
@@ -362,14 +381,6 @@ export function budget(data: Region, plan: Plan): Budget {
     overflow: Math.max(0, after - t.threshold),
     wait: after >= 0 ? 0 : income ? -after / income : undefined,
     batches: Math.ceil(t.purchase / data.shop.batch),
-    gearPerHour: Object.values(sites).reduce(
-      (sum, b) =>
-        sum +
-        Object.values(b.lines).reduce(
-          (n, l) => n + (l.recipe.research ? l.output * 60 : 0),
-          0,
-        ),
-      0,
-    ),
+    gearPerHour: gear.mul(rational(60)).toNumber(),
   };
 }

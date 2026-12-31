@@ -1,0 +1,8 @@
+.tile {
+  display: inline-block;
+  flex: none;
+  background: var(--atlas) no-repeat;
+  background-size: 3200% 100%;
+  width: 2rem;
+  height: 2rem;
+}

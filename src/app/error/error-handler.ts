@@ -9,6 +9,11 @@ export class LabErrorHandler implements ErrorHandler {
   private readonly router = inject(Router);
 
   handleError(error: unknown): void {
+    // FetchBackend aborts its signal on teardown, even after a successful
+    // response. A cancellation reaching the browser's global listener must
+    // not navigate away from the plan. Keep HTTP failures and timeouts visible.
+    if (error instanceof DOMException && error.name === 'AbortError') return;
+
     console.error(error);
     const info: ErrorInfo = { message: this.getMessage(error) };
     void this.router.navigate(['/error'], { info });

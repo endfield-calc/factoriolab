@@ -54,17 +54,17 @@ function fixture(): { data: Region; plan: Plan } {
     stock: {},
     machines: {},
     vacancies: {},
-    researchSpeed: 1,
   });
   const plan: Plan = {
     sites: { west: district(), east: district() },
+    researchLevel: 1,
     fleet: [8, 8],
     routes: [],
     changes: {},
     treasury: { balance: 0, threshold: 0, price: 50000, purchase: 0 },
   };
   const data: Region = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     version: 'test',
     name,
     sites: [
@@ -90,7 +90,7 @@ function fixture(): { data: Region; plan: Plan } {
       source: 'V01 00:01',
       colors: [],
       truckLimit: 8,
-      capacities: [6, 8],
+      capacities: [4, 6, 8],
       slotSize: 6,
       seconds: 60,
     },
@@ -104,7 +104,7 @@ function fixture(): { data: Region; plan: Plan } {
       batch: 99,
     },
     researchSpeeds: [1, 2, 3],
-    researchCycles: [{ seconds: 120, source: 'V01 00:01' }],
+    research: structuredClone(sample.research),
     presets: [],
     sources: {},
     references: [],
@@ -181,21 +181,16 @@ describe('Gypsosia full staffing recommendations', () => {
     );
     const d = plan.sites['pillars'];
     d.population = { echoling: 0, songseeker: 0 };
-    plan.changes['component'] = {
-      seconds: 10,
-      jobs: 0,
-      role: 'songseeker',
-      quantity: 1,
-      inputs: {},
-    };
+    plan.researchLevel = 3;
     for (const [target, count] of [
       [0, 0],
       [0.001, 1],
-      [6, 1],
-      [6.001, 2],
-      [59994, 9999],
+      [1, 1],
+      [1.001, 2],
+      [9999, 9999],
     ]) {
       d.demand = { component: target };
+      assertPlan(data, plan);
       for (const auto of [true, false]) {
         const result = optimize(data, plan, auto);
         expect(result.status).withContext(String(target)).toBe('optimal');
@@ -204,23 +199,72 @@ describe('Gypsosia full staffing recommendations', () => {
         );
       }
     }
-    d.demand = { component: 59994.001 };
+    d.demand = { component: 9999.001 };
     expect(optimize(data, plan, false).status).toBe('infeasible');
-    d.demand = { component: 12.001 };
+    d.demand = { component: 0.751 };
     d.facilityLimits = { lab: 1 };
-    d.researchSpeed = 2;
+    plan.researchLevel = 2;
     expect(optimize(data, plan, true).status).toBe('infeasible');
     d.supply = { component: 0.001 };
     expect(
       optimize(data, plan, true).plan?.sites['pillars'].machines['component'],
     ).toBe(1);
-    d.supply = { component: 12.001 };
+    d.supply = { component: 0.751 };
     expect(optimize(data, plan, false).plan?.sites['pillars'].machines).toEqual(
       {},
     );
-    plan.changes['component'].jobs = 2;
+    plan.changes['component'] = {
+      seconds: 120,
+      jobs: 2,
+      role: 'songseeker',
+      quantity: 1,
+      inputs: {},
+    };
     d.supply = {};
+    d.demand = { component: 0.75 };
+    assertPlan(data, plan);
     expect(optimize(data, plan, true).status).toBe('infeasible');
+  });
+
+  it('keeps exact fractional lab columns and handles zero population without division in either mode', () => {
+    const data: unknown = structuredClone(sample);
+    assertRegion(data);
+    const plan = structuredClone(
+      data.presets.find((p) => p.id === 'empty')!.plan,
+    );
+    const { rift, pillars } = plan.sites;
+    plan.researchLevel = 3;
+    plan.fleet = [4];
+    for (const d of Object.values(plan.sites))
+      d.population = { echoling: 0, songseeker: 0 };
+    for (const auto of [false, true]) {
+      // A local shortage cannot be covered by another site's excess gear.
+      rift.supply = { component: 10 };
+      pillars.demand = { component: 0.001 };
+      pillars.supply = {};
+      expect(optimize(data, plan, auto).status).toBe('infeasible');
+      pillars.supply = { component: 0.001 };
+      const zero = optimize(data, plan, auto);
+      expect(zero.status).toBe('optimal');
+      expect(zero.plan!.sites['pillars'].machines).toEqual({});
+      rift.population.songseeker = 1;
+      pillars.supply = {};
+      pillars.demand = { component: 0.026 };
+      expect(
+        optimize(data, plan, auto).plan!.sites['pillars'].machines,
+      ).toEqual({ component: 2 });
+      rift.population = { echoling: 300, songseeker: 17 };
+      pillars.demand = { component: 3.985 };
+      assertPlan(data, plan);
+      const exact = optimize(data, plan, auto);
+      expect(exact.status).toBe('optimal');
+      expect(exact.plan!.sites['pillars'].machines).toEqual({ component: 4 });
+      pillars.demand = { component: 3.986 };
+      expect(
+        optimize(data, plan, auto).plan!.sites['pillars'].machines,
+      ).toEqual({ component: 5 });
+      rift.population = { echoling: 0, songseeker: 0 };
+    }
   });
 
   it('shares a planter limit across crops and recomputes home targets in both modes', () => {
@@ -442,13 +486,15 @@ describe('Gypsosia full staffing recommendations', () => {
   it('keeps a non-transportable research goal local and respects the two job pools', () => {
     const { data, plan } = fixture();
     const east = plan.sites['east'];
-    east.demand = { gear: 1.5 };
+    east.demand = { gear: 0.85 };
     east.reserved.songseeker = 8;
     expect(optimize(data, plan, true).status).toBe('infeasible');
-    east.researchSpeed = 3;
+    plan.researchLevel = 3;
     expect(optimize(data, plan, true).plan?.sites['east'].machines).toEqual({
       gear: 1,
     });
+    plan.sites['west'].population.echoling--;
+    expect(optimize(data, plan, true).status).toBe('infeasible');
   });
 
   it('rounds a tiny extra demand up and the available input down', () => {

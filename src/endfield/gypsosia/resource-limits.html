@@ -1,0 +1,109 @@
+@let l = ui();
+@let g = goals();
+<div class="actions gap-2 flex flex-wrap items-center">
+  <lab-checkbox
+    class="me-2"
+    label="autoGy.enableLimits"
+    [value]="enabled()"
+    (valueChange)="enable($event === true)"
+  />
+  <button
+    type="button"
+    labButton
+    text="autoGy.sampleLimits"
+    [disabled]="!enabled() || !sample().length"
+    (click)="applySample()"
+  ></button>
+  <button
+    type="button"
+    labButton
+    text="autoGy.clearLimits"
+    [disabled]="!enabled() || !count()"
+    (click)="clear()"
+  ></button>
+</div>
+<p class="text-sm text-gray-300">{{ l.t('limitsHelp') }}</p>
+@if (sites().length > 1) {
+  <lab-select
+    class="pick"
+    [attr.aria-label]="l.t('site')"
+    [options]="choices()"
+    [value]="current()"
+    (valueChange)="$event && selected.set($event)"
+  />
+}
+<table
+  class="limits w-full tabular-nums"
+  [attr.aria-label]="l.t('resourceLimits')"
+>
+  <thead>
+    <tr>
+      <th scope="col">{{ l.t('planAndLimit') }}</th>
+      @for (s of sites(); track s.id) {
+        <th scope="col" [class.other]="s.id !== current()">{{ s.name }}</th>
+      }
+    </tr>
+  </thead>
+  @for (group of groups(); track group.key) {
+    @let raw = group.key === 'resourceLimits';
+    <tbody>
+      <tr class="title">
+        <th scope="rowgroup" [attr.colspan]="sites().length + 1">
+          {{ group.title }}
+        </th>
+      </tr>
+      @for (r of group.rows; track r.id) {
+        <tr [attr.data-limit]="r.id">
+          <th scope="row">
+            <div class="gap-2 flex items-center">
+              <span
+                aria-hidden="true"
+                class="tile"
+                [style.background-position]="r.icon"
+              ></span>
+              {{ r.name }}
+            </div>
+          </th>
+          @for (s of sites(); track s.id) {
+            <td [class.other]="s.id !== current()" [attr.data-site]="s.id">
+              @if (raw ? s.raw.includes(r.id) : s.machines.has(r.id)) {
+                @let usage = used(group.key, s.id, r.id);
+                @let value = g[group.key]?.[s.id]?.[r.id];
+                @let label = s.name + ' · ' + r.name + ' · ' + group.title;
+                <div class="pair">
+                  <span
+                    class="usage"
+                    [class.bound]="
+                      enabled() && usage != null && usage === value
+                    "
+                  >
+                    {{ usage == null ? '—' : l.number(usage) }}
+                  </span>
+                  <span aria-hidden="true" class="text-gray-400">/</span>
+                  <lab-gy-limit
+                    [label]="label"
+                    [value]="value"
+                    [disabled]="!enabled()"
+                    [decimal]="raw"
+                    [placeholder]="'gy.unlimited' | translate"
+                    (valueChange)="edit(group.key, s.id, r.id, $event)"
+                  />
+                </div>
+              } @else {
+                <span class="unavailable text-sm text-gray-400">{{
+                  l.t('notLocal')
+                }}</span>
+              }
+            </td>
+          }
+        </tr>
+      }
+    </tbody>
+  }
+</table>
+@if (invalid()) {
+  <p class="text-sm text-complement-300" role="alert">
+    {{ l.t('invalidLimit') }}
+  </p>
+}
+<p class="text-sm text-gray-300">{{ l.t('plotSample') }}</p>

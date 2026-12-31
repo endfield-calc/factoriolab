@@ -1,10 +1,13 @@
 import { ApplicationRef, effect, inject, Service, signal } from '@angular/core';
-import { toObservable } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
+  catchError,
   combineLatest,
   combineLatestWith,
+  EMPTY,
   filter,
+  from,
   map,
   Subject,
   switchMap,
@@ -48,6 +51,7 @@ import { RecipeState } from '../recipes/recipe-state';
 import { RecipesStore } from '../recipes/recipes-store';
 import { CostSettings } from '../settings/cost-settings';
 import { Dataset } from '../settings/dataset';
+import { displayRateInfo } from '../settings/display-rate';
 import {
   initialSettingsState,
   PartialSettingsState,
@@ -61,6 +65,7 @@ import { ZFIELDSEP } from './constants';
 import { LabParams } from './lab-params';
 import { Migration } from './migration';
 import { Params } from './params';
+import { invalidWorkspace, savedWorkspace } from './saved-workspace';
 import { Zip } from './zip';
 import { ZipData } from './zip-data';
 import { ZipVersion } from './zip-version';
@@ -131,6 +136,7 @@ export class RouterSync {
   private readonly zipTail: LabParams = { v: this.version };
   readonly route$ = new Subject<ActivatedRoute>();
   private readonly ready = signal(false);
+  private urlVersion = 0;
   readonly stored = storedSignal('router');
 
   private readonly modData = toObservable(this.settingsStore.modData);
@@ -166,36 +172,49 @@ export class RouterSync {
                 | undefined
             )?.sync,
         ),
-        switchMap(async ({ params, queryParams }) => {
-          queryParams = await this.unzipQueryParams(queryParams);
-          return { params, queryParams };
-        }),
-        map(({ params, queryParams }) =>
-          this.migration.migrate(
-            (params['id'] as string | undefined) ?? DEFAULT_MOD,
-            queryParams,
-          ),
-        ),
-        takeWhile(() => !this.appRef.destroyed),
-        filter(({ modId }) => {
-          if (modId === DEFAULT_MOD) return true;
+        switchMap(({ params, queryParams }) => {
+          this.urlVersion++;
           this.ready.set(false);
-          void this.router.navigateByUrl(`/${DEFAULT_MOD}`, {
-            replaceUrl: true,
-          });
-          return false;
+          const { gpMode, ...workspace } = queryParams as Params;
+          return from(this.unzipQueryParams(workspace)).pipe(
+            map((unpacked) => {
+              const restored = this.migration.migrate(
+                (params['id'] as string | undefined) ?? DEFAULT_MOD,
+                unpacked,
+              );
+              // A mode chosen in Gypsosia overrides just the view of the
+              // restored factory plan. The next URL sync drops the hint.
+              if (gpMode === 'draft' || gpMode === 'bases') {
+                const plan = decodeBasePlan(restored.params.bp);
+                restored.params.bp = encodeBasePlan({ ...plan, mode: gpMode });
+              }
+              return restored;
+            }),
+            // End only this attempted restore. Subsequent links still need
+            // the same route subscription, including in the current tab.
+            catchError((error: unknown) => {
+              this.recoverWorkspace(error);
+              return EMPTY;
+            }),
+            takeWhile(() => !this.appRef.destroyed),
+            filter(({ modId }) => {
+              if (modId === DEFAULT_MOD) return true;
+              void this.router.navigateByUrl(`/${DEFAULT_MOD}`, {
+                replaceUrl: true,
+              });
+              return false;
+            }),
+            tap(({ modId }) => {
+              if (this.settingsStore.modId() !== modId) {
+                this.settingsStore.apply({ modId });
+                this.appRef.tick();
+              }
+            }),
+            // Cancel the old plan's wait for game data as soon as another
+            // URL arrives, even if the new URL is still decompressing.
+            combineLatestWith(this.modData, this.modHash),
+          );
         }),
-        tap(({ modId }) => {
-          /**
-           * Apply modId before getting latest modData & modHash, and tick to
-           * ensure resource requests are kicked off.
-           */
-          if (this.settingsStore.modId() !== modId) {
-            this.settingsStore.apply({ modId });
-            this.appRef.tick();
-          }
-        }),
-        combineLatestWith(this.modData, this.modHash),
         filter(
           (
             x,
@@ -205,9 +224,17 @@ export class RouterSync {
             ModHash,
           ] => x[1] != null && x[2] != null,
         ),
+        // Detach from the route itself on teardown, including any pending
+        // decompression. A later URL must not reach a destroyed workspace.
+        takeUntilDestroyed(),
       )
       .subscribe(([{ modId, params, isBare }, modData, modHash]) => {
-        this.updateState(modId, params, isBare, modData, modHash);
+        if (this.ownsPlanUrl || this.router.url === '/error') return;
+        try {
+          this.updateState(modId, params, isBare, modData, modHash);
+        } catch (error) {
+          this.recoverWorkspace(error);
+        }
       });
 
     effect(() => {
@@ -244,8 +271,28 @@ export class RouterSync {
           this.zipConfig.set(z.config);
         }),
         switchMap((z) => this.updateUrl(z)),
+        takeUntilDestroyed(),
       )
       .subscribe();
+  }
+
+  private recoverWorkspace(error: unknown): void {
+    if (this.ownsPlanUrl) return;
+    const { gpMode, ...query } =
+      this.router.routerState.snapshot.root.queryParams;
+    if (!Object.keys(query).length) throw error;
+    console.warn('Could not read the factory plan', error);
+    this.urlVersion++;
+    this.ready.set(false);
+    // Only discard the failed automatic resume. A broken incoming link
+    // must leave a different previous workspace and all named saves intact.
+    const cached = savedWorkspace(this.router, this.stored());
+    if (cached && JSON.stringify(cached.queryParams) === JSON.stringify(query))
+      this.stored.set(undefined);
+    void this.router.navigate([DEFAULT_MOD], {
+      replaceUrl: true,
+      info: invalidWorkspace,
+    });
   }
 
   private get ownsPlanUrl(): boolean {
@@ -256,21 +303,47 @@ export class RouterSync {
   }
 
   async updateUrl(zState: ZipState): Promise<void> {
+    // switchMap unsubscribes from the promise, but cannot stop a pending
+    // compression from navigating after another edit or a restore.
+    const version = ++this.urlVersion;
     const queryParams = await this.getHash(zState);
     // Preferences may change the dataset after the main workspace has closed.
     // A standalone planner owns its fragment and its own saved state.
-    if (this.ownsPlanUrl) return;
-    await this.router.navigate([], {
-      queryParams,
-      preserveFragment: true,
+    if (
+      this.appRef.destroyed ||
+      version !== this.urlVersion ||
+      this.ownsPlanUrl ||
+      this.router.url === '/error'
+    )
+      return;
+    // Consume the mode hint in place. Otherwise Back returns to the hint,
+    // whose next synchronization would push the same factory URL again.
+    const switching =
+      this.router.routerState.snapshot.root.queryParamMap.has('gpMode');
+    const target = { queryParams, preserveFragment: true };
+    const expected = this.router.serializeUrl(
+      this.router.createUrlTree([], target),
+    );
+    const navigated = await this.router.navigate([], {
+      ...target,
+      ...(switching && { replaceUrl: true }),
       // Use sync: true to indicate we should not re-apply this state
       info: { sync: true },
     });
 
+    if (
+      this.appRef.destroyed ||
+      version !== this.urlVersion ||
+      this.ownsPlanUrl
+    )
+      return;
+    // Angular also skips a navigation when the incoming URL is already
+    // canonical. It is safe to cache that URL, but not a cancelled redirect.
+    if (!navigated && this.router.url !== expected) return;
+
     // Cache url state unless on the landing page, check via number of /
     const pathSegments = this.router.url.split('/');
-    if (pathSegments.length > 2 && !this.ownsPlanUrl)
-      this.stored.set(this.router.url);
+    if (pathSegments.length > 2) this.stored.set(this.router.url);
   }
 
   zipState(state: State): ZipState {
@@ -1167,6 +1240,16 @@ export class RouterSync {
           modData,
         );
     }
+
+    // Reject unreadable units before the solver or the view dereferences
+    // their labels. Never reinterpret production quantities in a new unit.
+    if (
+      obj.displayRate != null &&
+      !Object.hasOwn(displayRateInfo, obj.displayRate)
+    )
+      throw new Error('Invalid display rate');
+    if (obj.machineRankIds?.some((id) => !modHash.machines.includes(id)))
+      throw new Error('Invalid machine priority');
 
     prune(costs);
     if (Object.keys(costs).length) obj.costs = costs;

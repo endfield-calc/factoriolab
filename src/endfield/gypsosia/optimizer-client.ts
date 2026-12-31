@@ -1,18 +1,32 @@
+import type { Goals } from './goals';
 import type { Plan, Region } from './model';
 import type { OptimizationResult } from './optimizer';
 
-export interface OptimizationRequest {
-  wasmUrl: string;
+type Input = {
   data: Region;
-  plan: Plan;
-  autoRoutes: boolean;
+} & ({ plan: Plan; autoRoutes: boolean } | { goals: Goals });
+export type OptimizationRequest = Input & { wasmUrl: string };
+
+export function runGoals(
+  data: Region,
+  goals: Goals,
+  signal: AbortSignal,
+): Promise<OptimizationResult> {
+  return request({ data, goals }, signal);
 }
 
-/** Run only on request. Terminating the worker also cancels a running MIP. */
-export async function runOptimization(
+export function runOptimization(
   data: Region,
   plan: Plan,
   autoRoutes: boolean,
+  signal: AbortSignal,
+): Promise<OptimizationResult> {
+  return request({ data, plan, autoRoutes }, signal);
+}
+
+/** Terminating the worker also cancels a running MIP. */
+async function request(
+  input: Input,
   signal: AbortSignal,
 ): Promise<OptimizationResult> {
   signal.throwIfAborted();
@@ -22,9 +36,7 @@ export async function runOptimization(
       type: 'module',
     });
     const job: OptimizationRequest = {
-      data,
-      plan,
-      autoRoutes,
+      ...input,
       wasmUrl: new URL('glpk.all.wasm', document.baseURI).href,
     };
     const { promise, resolve, reject } =

@@ -104,6 +104,7 @@ const storageKey = 'aef.gypsosia.manual.v3';
     './editor.css',
     './ledger.css',
     './dispatch.css',
+    './truck-colors.css',
     './chain.css',
     './housing.css',
     './mobile.css',

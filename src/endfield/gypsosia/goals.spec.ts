@@ -19,6 +19,7 @@ import {
   validAmount,
   validGoals,
 } from './goals';
+import { mapData } from './map-data';
 import { type Plan, planSize, type Region } from './model';
 import { optimize } from './optimizer';
 import { assertRegion } from './validate';
@@ -95,12 +96,18 @@ describe('Gypsosia goal planner', () => {
       trucks: 1,
       resourceLimits: { rift: { orchid: 0 }, pillars: { orchid: 6.001 } },
     });
-    const { plan, ledger } = build(g);
+    const { plan, ledger, graph } = build(g);
     expect(ledger.sites['rift'].balances['orchid'].made).toBe(0);
     expect(ledger.sites['rift'].balances['orchid'].received).toBe(6);
     expect(ledger.sites['pillars'].balances['orchid'].made).toBe(6.001);
     expect(plan.sites['pillars'].machines['orchid']).toBe(1);
     expect(plan.routes.map((r) => r.slots)).toEqual([1]);
+    const map = mapData(data, g, plan, ledger, graph);
+    expect(map.sites.find((s) => s.id === 'citadel')?.open).toBeFalse();
+    expect(map.sites.find((s) => s.id === 'rift')?.local).toEqual([
+      { item: 'orchid', amount: 6 },
+    ]);
+    expect(map.outputs).toContain({ item: 'orchid', amount: 0.001 });
     expect(planGoals(data, { ...g, trucks: 0 }).status).toBe('infeasible');
     expect(build({ ...g, useResourceLimits: false }).plan.routes).toEqual([]);
 
@@ -157,8 +164,14 @@ describe('Gypsosia goal planner', () => {
       request('salve', 5),
       request('salve', 6.999),
     ]);
-    const { plan, graph } = build(g);
+    const { plan, graph, ledger } = build(g);
     expect(requirements(data, g).goods['']).toEqual({ salve: 11999 });
+    const shares = mapData(data, g, plan, ledger, graph)
+      .sites.flatMap((s) => s.contribution)
+      .filter((a) => a.item === 'salve');
+    expect(shares.reduce((n, a) => n + Math.round(a.amount * 1000), 0)).toBe(
+      11999,
+    );
     expect(planSize(data, plan).jobs).toBe(6);
     expect(
       graph.nodes
@@ -400,9 +413,16 @@ describe('Gypsosia goal planner', () => {
       trucks: 2,
       capacity: 4,
     });
-    const { graph, plan } = build(g);
+    const { graph, plan, ledger } = build(g);
     expect(plan.fleet).toEqual([4, 4]);
     expect(plan.routes.map((r) => r.slots)).toEqual([4, 2]);
+    const { trucks } = mapData(data, g, plan, ledger, graph);
+    expect(trucks.map((t) => [t.capacity, t.rate])).toEqual([
+      [4, 24],
+      [4, 12],
+    ]);
+    expect(trucks[0].stops).toEqual(['truck/rift/pillars/fruit', 'rift/fruit']);
+    expect(trucks[1].stops).toEqual(trucks[0].stops);
     expect(graph.loads).toEqual([
       {
         from: 'rift',

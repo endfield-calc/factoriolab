@@ -327,7 +327,11 @@ describe('Gypsosia goal screen', () => {
     expect(planner['build']()?.plan.sites['rift'].demand).toEqual({
       salve: 12,
     });
+    expect(root.querySelector('lab-gypsosia-map')).not.toBeNull();
+    button('[text="autoGy.chainView"]').click();
+    f.detectChanges();
     expect(root.querySelector('lab-gypsosia-flow')).not.toBeNull();
+    expect(workers.length).toBe(2);
     root.querySelector<HTMLElement>('lab-factory-panel [role=tab]')!.click();
     f.detectChanges();
     expect(root.querySelectorAll('.machines tbody tr').length).toBe(2);

@@ -1,0 +1,250 @@
+@let z = zone();
+@let s = z.site;
+@let l = ui();
+@let w = z.width;
+@let h = z.height;
+@let small = compact();
+@let active = selected() === s.id;
+<svg:g
+  class="station"
+  [class.off]="!s.open"
+  [class.compact]="small"
+  [class.active]="active"
+>
+  <svg:g
+    class="district"
+    [attr.role]="s.open ? 'button' : null"
+    [attr.tabindex]="s.open ? 0 : null"
+    [attr.aria-label]="l.site(s.id)"
+    [attr.aria-pressed]="s.open ? active : null"
+    [attr.data-station]="s.id"
+    (click)="s.open && pick.emit(s.id)"
+    (keydown.enter)="s.open && pick.emit(s.id)"
+    (keydown.space)="$event.preventDefault(); s.open && pick.emit(s.id)"
+  >
+    <svg:title>
+      {{ l.site(s.id) }} · {{ s.open ? people() : l.t('closedSite') }}
+    </svg:title>
+    <svg:path
+      class="ground"
+      [attr.d]="
+        'M0 12 L12 0 H' +
+        (w - 24) +
+        ' L' +
+        w +
+        ' 24 V' +
+        (h - 12) +
+        ' L' +
+        (w - 12) +
+        ' ' +
+        h +
+        ' H0 Z'
+      "
+    />
+    @if (!small) {
+      <svg:g
+        class="terrain"
+        [attr.transform]="
+          'translate(' +
+          w / 2 +
+          ' ' +
+          (h / 2 + 18) +
+          ') scale(' +
+          (h > 350 ? 1 : 0.6) +
+          ')'
+        "
+      >
+        <svg:circle r="112" />
+        <svg:circle r="124" stroke-dasharray="38 8 4 6" />
+        <svg:use [attr.href]="'#gy-ground-' + s.id" />
+      </svg:g>
+    }
+    <svg:path
+      class="bracket"
+      [attr.d]="
+        'M1 33 V12 L12 1 H53 M' + (w - 1) + ' ' + (h - 30) + ' v18 l-11 11 h-19'
+      "
+    />
+    @if (small) {
+      <svg:g [attr.transform]="'translate(' + w / 2 + ' ' + h / 2 + ')'">
+        <svg:use href="#gy-post" transform="translate(-17,-48) scale(.8)" />
+        <svg:text
+          class="name"
+          text-anchor="middle"
+          y="12"
+          [attr.textLength]="l.zh ? null : w - 22"
+          lengthAdjust="spacingAndGlyphs"
+        >
+          {{ l.site(s.id) }}
+        </svg:text>
+        <svg:text class="census" text-anchor="middle" y="39">
+          {{ s.open ? l.rate('population', s.population) : l.t('closedSite') }}
+        </svg:text>
+      </svg:g>
+    } @else {
+      <svg:use href="#gy-post" x="14" y="11" />
+      <svg:text class="name" x="66" y="29">{{ l.site(s.id) }}</svg:text>
+      <svg:text class="census" x="66" y="50" xml:space="preserve">
+        {{ s.open ? people() : l.t('closedSite') }}
+      </svg:text>
+      @if (s.open) {
+        <svg:svg
+          x="284"
+          y="17"
+          width="28"
+          height="28"
+          [attr.viewBox]="l.mapTile('dust')"
+        >
+          <svg:use href="#gy-atlas" />
+        </svg:svg>
+        <svg:text class="revenue" x="408" y="36" text-anchor="end">
+          {{ l.rate('dust', s.income) }}
+        </svg:text>
+      }
+      <svg:path class="divider" d="M14 62 H410" />
+      @if (!steps().length && s.open) {
+        <svg:text
+          class="empty"
+          [attr.x]="w / 2"
+          [attr.y]="(h + 66) / 2"
+          text-anchor="middle"
+        >
+          {{ l.t('noLines') }}
+        </svg:text>
+      }
+    }
+  </svg:g>
+  @if (!small && s.open) {
+    <svg:g [attr.transform]="'translate(0 ' + origin() + ')'">
+      @for (link of z.chart.links; track $index) {
+        <svg:path
+          class="wire"
+          [attr.data-kind]="l.items[link.edge.item]?.kind"
+          [class.lit]="links().includes(link)"
+          [class.muted]="links().length && !links().includes(link)"
+          [attr.d]="link.path"
+          marker-end="url(#gy-input)"
+        >
+          <svg:title>
+            {{ l.item(link.edge.item) }} ·
+            {{ l.rate(link.edge.item, link.edge.amount) }}
+          </svg:title>
+        </svg:path>
+      }
+      @for (step of steps(); track step.node.id) {
+        @let n = step.node;
+        @let on = selected() === n.id;
+        <svg:g
+          class="step"
+          [class.selected]="on"
+          [class.connected]="connected().has(n.id)"
+          [class.inbound]="n.freight"
+          [class.muted]="links().length && !related().has(n.id)"
+          [attr.data-step]="n.id"
+          [attr.transform]="'translate(' + step.x + ' ' + step.y + ')'"
+          role="button"
+          tabindex="0"
+          [attr.aria-label]="step.desc"
+          [attr.aria-pressed]="on"
+          (click)="pick.emit(n.id)"
+          (keydown.enter)="pick.emit(n.id)"
+          (keydown.space)="$event.preventDefault(); pick.emit(n.id)"
+        >
+          <svg:title>{{ step.desc }}</svg:title>
+          <svg:rect
+            class="hit"
+            [attr.x]="-step.width / 2"
+            y="-22"
+            [attr.width]="step.width"
+            [attr.height]="step.second ? 88 : 74"
+          />
+          <svg:rect
+            class="socket"
+            x="-19"
+            y="-19"
+            width="38"
+            height="38"
+            rx="4"
+          />
+          <svg:svg
+            x="-17"
+            y="-17"
+            width="34"
+            height="34"
+            [attr.viewBox]="l.mapTile(n.item)"
+          >
+            <svg:use href="#gy-atlas" />
+          </svg:svg>
+          @if (n.line || n.freight) {
+            <svg:text class="quantity" x="16" y="-9" text-anchor="middle">
+              {{ quantity(n) }}
+            </svg:text>
+          }
+          <svg:text
+            class="label"
+            y="34"
+            text-anchor="middle"
+            [attr.textLength]="fit(step.first, step.width)"
+            lengthAdjust="spacingAndGlyphs"
+          >
+            {{ step.first }}
+          </svg:text>
+          @if (step.second) {
+            <svg:text
+              class="label"
+              y="48"
+              text-anchor="middle"
+              [attr.textLength]="fit(step.second, step.width)"
+              lengthAdjust="spacingAndGlyphs"
+            >
+              {{ step.second }}
+            </svg:text>
+          }
+          <svg:text
+            class="rate"
+            [attr.y]="step.second ? 63 : 50"
+            text-anchor="middle"
+            [attr.textLength]="fit(step.amount, step.width)"
+            lengthAdjust="spacingAndGlyphs"
+          >
+            {{ step.amount }}
+          </svg:text>
+        </svg:g>
+      }
+    </svg:g>
+    @if (s.local.length) {
+      <svg:g
+        class="deliveries"
+        [attr.transform]="
+          'translate(0 ' + (h - 32 * Math.ceil(s.local.length / 2) - 4) + ')'
+        "
+      >
+        <svg:path class="divider" d="M14 0 H410" />
+        @for (d of s.local; track d.item; let i = $index) {
+          @let content = l.item(d.item) + ' ' + l.rate(d.item, d.amount);
+          <svg:g
+            [attr.transform]="
+              'translate(' +
+              (12 + (i % 2) * 204) +
+              ' ' +
+              (Math.floor(i / 2) * 32 + 21) +
+              ')'
+            "
+          >
+            <svg:title>
+              {{ l.t('destination') }} · {{ l.site(s.id) }} · {{ content }}
+            </svg:title>
+            <svg:path class="tick" d="M0 -6 l5 5 9 -10" />
+            <svg:text
+              x="21"
+              [attr.textLength]="fit(content, 176)"
+              lengthAdjust="spacingAndGlyphs"
+            >
+              {{ content }}
+            </svg:text>
+          </svg:g>
+        }
+      </svg:g>
+    }
+  }
+</svg:g>

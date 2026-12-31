@@ -22,7 +22,7 @@
     {{ l.t('resourceLimits') }}
   </button>
 </div>
-@if (n) {
+@if (n && !compact()) {
   <ul class="shipments">
     @for (r of visible(); track r.truck) {
       <li class="route" [attr.data-truck]="r.truck">

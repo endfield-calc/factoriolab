@@ -26,6 +26,7 @@ export class FreightSummary {
   readonly goals = input.required<Goals>();
   readonly plan = input.required<Plan>();
   readonly ledger = input.required<Budget>();
+  readonly compact = input(false);
   readonly limits = output();
   protected readonly truck = faTruck;
   protected readonly arrow = faArrowRight;

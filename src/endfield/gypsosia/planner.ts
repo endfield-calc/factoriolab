@@ -6,6 +6,7 @@ import {
   CdkDropList,
   moveItemInArray,
 } from '@angular/cdk/drag-drop';
+import { NgTemplateOutlet } from '@angular/common';
 import {
   afterRenderEffect,
   ChangeDetectionStrategy,
@@ -27,7 +28,9 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { FaIconComponent } from '@fortawesome/angular-fontawesome';
 import {
   faClipboardCheck,
+  faDiagramProject,
   faGrip,
+  faMap,
   faPeopleGroup,
   faPlus,
   faShareNodes,
@@ -85,6 +88,7 @@ import type { Plan, Region } from './model';
 import { goalsPrefix, manualPrefix } from './navigation';
 import { runGoals } from './optimizer-client';
 import { Outcomes } from './outcomes';
+import { RegionMap } from './region-map';
 import { RegionWorkspace } from './region-workspace';
 import { ResourceLimits } from './resource-limits';
 import { settlements } from './settlements';
@@ -99,6 +103,7 @@ interface GoalField {
 @Component({
   selector: 'lab-gypsosia-planner',
   imports: [
+    NgTemplateOutlet,
     FaIconComponent,
     AccordionModule,
     Button,
@@ -116,6 +121,7 @@ interface GoalField {
     ObjectivePanel,
     Editor,
     FlowChart,
+    RegionMap,
     BuildList,
     Outcomes,
     ResourceLimits,
@@ -139,7 +145,9 @@ export class Planner implements OnInit {
   private readonly destroy = inject(DestroyRef);
   protected readonly icons = {
     faClipboardCheck,
+    faDiagramProject,
     faGrip,
+    faMap,
     faPeopleGroup,
     faPlus,
     faShareNodes,
@@ -274,6 +282,7 @@ export class Planner implements OnInit {
   });
 
   protected readonly view = signal<FactoryView>('flow');
+  protected readonly showMap = signal(true);
   protected readonly showDetails = signal(false);
   private readonly dialog = inject(Dialog);
   private readonly quantities = viewChildren(InputNumber);

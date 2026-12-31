@@ -1,0 +1,601 @@
+@let l = ui();
+@let a = layout();
+@let sm = compact();
+@let hub = a.hub;
+<section
+  #frame
+  class="frame"
+  [class.small]="sm"
+  [attr.aria-label]="l.t('mapView')"
+>
+  <div class="map-tools gap-1 flex flex-wrap items-center">
+    <ng-content />
+    <div class="key gap-x-3 mx-auto flex flex-wrap">
+      @if (graph().rows.length) {
+        <span><b>×</b> {{ l.t('mapCount') }}</span>
+      }
+      @if (data().trucks.length) {
+        <span><b class="inbound">↘</b> {{ l.t('received') }}</span>
+      }
+      @if (hasLocalGoals()) {
+        <span><b>✓</b> {{ l.t('mapLocal') }}</span>
+      }
+    </div>
+    @if (!sm) {
+      <div class="gap-1 flex">
+        <button
+          type="button"
+          labButton
+          [faIcon]="icons.faArrowsToCircle"
+          [attr.aria-label]="l.t('fit')"
+          [title]="l.t('fit')"
+          (click)="adjust(0)"
+        ></button>
+        <button
+          type="button"
+          labButton
+          [faIcon]="icons.faMagnifyingGlassMinus"
+          [attr.aria-label]="l.t('zoomOut')"
+          [title]="l.t('zoomOut')"
+          (click)="adjust(1 / 1.25)"
+          [disabled]="zoom() <= 0.6"
+        ></button>
+        <button
+          type="button"
+          labButton
+          [faIcon]="icons.faMagnifyingGlassPlus"
+          [attr.aria-label]="l.t('zoomIn')"
+          [title]="l.t('zoomIn')"
+          (click)="adjust(1.25)"
+          [disabled]="zoom() >= 5"
+        ></button>
+        @if (canExpand) {
+          @let screen = l.t(full() ? 'mapRestore' : 'mapExpand');
+          <button
+            type="button"
+            labButton
+            [faIcon]="full() ? icons.faCompress : icons.faExpand"
+            [attr.aria-label]="screen"
+            [title]="screen"
+            (click)="expand()"
+          ></button>
+        }
+      </div>
+    }
+  </div>
+  <svg
+    #canvas
+    class="canvas"
+    [attr.viewBox]="'0 0 ' + a.width + ' ' + a.height"
+    [attr.aria-label]="l.t('mapView')"
+    role="group"
+    [class.compact]="sm"
+    (click)="clear()"
+    (keydown.escape)="clear()"
+  >
+    <defs>
+      <image
+        id="gy-atlas"
+        href="data/aef/gypsosia.webp"
+        width="2048"
+        height="64"
+      />
+      <pattern
+        id="gy-hatch"
+        width="7"
+        height="7"
+        patternUnits="userSpaceOnUse"
+        patternTransform="rotate(38)"
+      >
+        <path d="M0 0 V7" stroke="#94a7b4" stroke-width="5" />
+      </pattern>
+      <pattern
+        id="gy-relief"
+        width="7"
+        height="7"
+        patternUnits="userSpaceOnUse"
+      >
+        <circle cx="2" cy="2" r="1.6" fill="#417f82" />
+      </pattern>
+      <pattern
+        id="gy-survey"
+        width="94"
+        height="94"
+        patternUnits="userSpaceOnUse"
+      >
+        <path
+          d="M41 47 H53 M47 41 V53"
+          fill="none"
+          stroke="#81929a"
+          stroke-width="1.2"
+        />
+      </pattern>
+      <path
+        id="gy-contour"
+        d="M-106 51 Q-160 22 -159 -35 T-142 -120 Q-106 -148 -85 -162 T6 -153 Q48 -130 69 -122 T116 -58 Q156 -16 137 30 T79 96 Q61 120 50 154 T-10 175 Q-51 168 -62 102 Z"
+      />
+      <g id="gy-heights" fill="none" stroke="#63818b">
+        @for (scale of contours; track scale) {
+          <use href="#gy-contour" [attr.transform]="'scale(' + scale + ')'" />
+        }
+      </g>
+      <path
+        id="gy-ground-rift"
+        d="M-151 -46 h38 v-26 h51 v-13 h62 v18 h43 v9 h38 l20 -20 40 40 -22 22 v38 h24 v34 h-85 v13 h-51 l-22 22 -24 -22 h-43 v-13 h-50 l-25 24 -29 -30 24 -23 v-46 h-19 Z"
+      />
+      <path
+        id="gy-ground-citadel"
+        fill-rule="evenodd"
+        d="M-100 35 A118 118 0 1 1 100 35 L75 80 L35 100 L0 85 L-35 100 L-75 80 Z M-76 -36 a76 57 0 1 0 152 0 a76 57 0 0 0 -152 0 M-82 36 a35 34 0 1 0 70 0 a35 34 0 0 0 -70 0 M12 36 a35 34 0 1 0 70 0 a35 34 0 0 0 -70 0"
+      />
+      <path
+        id="gy-ground-pillars"
+        fill-rule="evenodd"
+        d="M-36 -110 H36 L52 -84 H82 V-51 L110 -32 V34 L82 51 V82 H46 L24 105 H-20 L-46 82 H-82 V50 L-110 33 V-34 L-80 -49 V-85 H-50 Z M-61 -50 H61 V53 H-61 Z M-36 -32 H36 V34 H-36 Z"
+      />
+      <g id="gy-post">
+        <path
+          fill="#151a1e"
+          stroke="#778187"
+          d="M1 12 8 5 H41 V33 L34 40 H1 Z"
+        />
+        <path
+          fill="#e1bf72"
+          d="M6 14 10 10 H15 V26 L6 34 Z M29 10 H36 V17 H29 Z"
+        />
+        <path
+          fill="#fff"
+          d="M16 1 H20 V15 Q20 24 5 33 H14 L21 20 28 33 H37 Q22 24 22 15 V1 H26 V17 Q26 23 39 32 V35 H3 V32 Q16 23 16 17 Z M21 3 24 0 H18 Z"
+        />
+      </g>
+      <g id="gy-truck">
+        <path
+          fill="#151b20"
+          stroke="#151b20"
+          stroke-width="4"
+          d="M-17 -9 H11 L17 -6 V6 L11 9 H-17 Z"
+        />
+        <path
+          fill="currentColor"
+          fill-rule="evenodd"
+          d="M-17 -9 H-10 L-17 -2 Z M-17 -1 -10 -9 H1 V9 H-10 L-17 1 Z M-17 2 -10 9 H-17 Z M4 -9 H12 V-6 H17 V6 H12 V9 H4 Z M7 -5 V5 H12 V-5 Z"
+        />
+      </g>
+      <g id="gy-people" fill="currentColor">
+        <circle cx="0" cy="-7" r="4" />
+        <circle cx="-10" cy="-5" r="3" />
+        <circle cx="10" cy="-5" r="3" />
+        <path
+          d="M-6 10 V5 Q-6 -2 0 -2 Q6 -2 6 5 V10 Z M-14 9 V4 Q-14 -1 -8 0 V9 Z M14 9 V4 Q14 -1 8 0 V9 Z"
+        />
+      </g>
+      <marker
+        id="gy-input"
+        viewBox="0 0 7 8"
+        refX="6"
+        refY="4"
+        markerWidth="6"
+        markerHeight="6"
+        orient="auto"
+        markerUnits="userSpaceOnUse"
+      >
+        <path d="M0 0 7 4 0 8 Z" fill="#b6ced6" />
+      </marker>
+      <marker
+        id="gy-arrive"
+        viewBox="0 0 12 14"
+        refX="10"
+        refY="7"
+        markerWidth="13"
+        markerHeight="15"
+        orient="auto"
+        markerUnits="userSpaceOnUse"
+      >
+        <path d="M0 0 12 7 0 14 3 7 Z" fill="#ffdb54" />
+      </marker>
+    </defs>
+    <g>
+      <g
+        class="survey"
+        aria-hidden="true"
+        [attr.transform]="
+          'scale(' + a.width / 1224 + ' ' + a.height / 800 + ')'
+        "
+      >
+        <use
+          href="#gy-heights"
+          transform="translate(61 692) rotate(23) scale(1.85 1.36)"
+        />
+        <use
+          href="#gy-heights"
+          transform="translate(1181 739) rotate(102) scale(1.38 2.15)"
+        />
+        <use
+          href="#gy-heights"
+          transform="translate(565 -81) rotate(-34) scale(1.2 .92)"
+        />
+        <path
+          d="M712 0 616 128 548 142 529 212 429 242 383 106 464 0 Z M923 641 986 604 1094 612 1224 492 V800 H907 Z"
+          fill="url(#gy-relief)"
+        />
+        <rect width="1224" height="800" fill="url(#gy-survey)" />
+      </g>
+      <g
+        class="halo"
+        [attr.transform]="
+          'translate(' + a.width / 2 + ' ' + (hub.y + hub.height / 2) + ')'
+        "
+      >
+        <circle r="186" stroke-dasharray="100 14 3 9" />
+        <circle r="196" />
+        <circle r="204" stroke-dasharray="1 6" stroke-width="6" />
+      </g>
+      @for (z of a.zones; track z.site.id) {
+        <g
+          lab-map-station
+          [zone]="z"
+          [ui]="l"
+          [residents]="plan().sites[z.site.id].population"
+          [selected]="sm ? chosen() : selected()"
+          [connected]="connected().steps"
+          [compact]="sm"
+          [attr.transform]="'translate(' + z.x + ' ' + z.y + ')'"
+          (click)="$event.stopPropagation()"
+          (pick)="pick($event, z.site.id)"
+        />
+        @if (z.site.open) {
+          <path
+            class="spoke"
+            [attr.data-origin]="z.site.id"
+            [attr.d]="z.arrow"
+            marker-end="url(#gy-arrive)"
+          />
+        }
+      }
+      @for (lane of a.lanes; track lane.truck.truck) {
+        @let t = lane.truck;
+        @let no = l.t('truckNumber', { n: t.truck });
+        @let label = no + ' · ' + vehicle(t);
+        <g
+          class="lane"
+          [class.active]="connected().trucks.has(t.truck)"
+          [class.muted]="
+            connected().trucks.size && !connected().trucks.has(t.truck)
+          "
+          [attr.data-vehicle]="t.truck"
+          [attr.data-from]="t.from"
+          [attr.data-to]="t.to"
+          [attr.data-color]="t.color"
+          role="button"
+          tabindex="0"
+          [attr.aria-label]="label"
+          [attr.aria-pressed]="selected() === 'vehicle/' + t.truck"
+          (click)="$event.stopPropagation(); selectTruck(t)"
+          (keydown.enter)="selectTruck(t)"
+          (keydown.space)="$event.preventDefault(); selectTruck(t)"
+        >
+          <title>{{ label }}</title>
+          <path class="road" [attr.d]="lane.path" />
+          <path
+            class="terminals"
+            [attr.d]="lane.path"
+            pathLength="100"
+            stroke-dasharray=".01 99.98 .01 100"
+          />
+          <g [attr.transform]="'translate(' + lane.x + ' ' + lane.y + ')'">
+            <rect
+              class="hit"
+              [attr.x]="sm ? -54 : -138"
+              [attr.y]="sm ? -15 : -40"
+              [attr.width]="sm ? 108 : 276"
+              [attr.height]="sm ? 30 : 54"
+            />
+            @if (!sm) {
+              <text class="truck-no" x="-128" y="-17">{{ no }}</text>
+              <svg
+                x="-73"
+                y="-38"
+                width="28"
+                height="28"
+                [attr.viewBox]="l.mapTile(t.item)"
+              >
+                <use href="#gy-atlas" />
+              </svg>
+              <text
+                x="-41"
+                y="-17"
+                class="freight-label"
+                [attr.textLength]="l.zh ? null : 90"
+                lengthAdjust="spacingAndGlyphs"
+              >
+                {{ l.item(t.item) }}
+              </text>
+              <text x="132" y="-17" text-anchor="end" class="freight-rate">
+                {{ l.rate(t.item, t.rate) }}
+              </text>
+              <rect
+                class="cover"
+                x="32"
+                y="-11"
+                width="105"
+                height="22"
+                rx="2"
+              />
+              <g
+                [attr.transform]="
+                  'translate(' + (40 + (8 - t.capacity) * 3.5) + ' 0)'
+                "
+              >
+                @for (slot of slots; track slot) {
+                  @if (slot < t.capacity) {
+                    <rect
+                      [class.loaded]="$index < t.slots"
+                      class="slot"
+                      [attr.x]="$index * 7"
+                      y="-5"
+                      width="5"
+                      height="10"
+                    />
+                  }
+                }
+              </g>
+              <text class="freight-slot" x="132" y="5" text-anchor="end">
+                {{ t.slots }}/{{ t.capacity }}{{ l.zh ? ' 舱' : '' }}
+              </text>
+            } @else {
+              <text class="index" x="-28" y="7" text-anchor="end">
+                {{ t.truck }}
+              </text>
+            }
+            <g
+              [attr.transform]="
+                'translate(' +
+                (sm ? 0 : -49) +
+                ' 0) scale(' +
+                (lane.right ? 1 : -1) +
+                ' 1)'
+              "
+            >
+              <use href="#gy-truck" />
+              <path
+                class="direction"
+                [attr.d]="
+                  sm ? 'M48 -6 l8 6 -8 6' : 'M28 -5 l6 5 -6 5 M37 -5 l6 5 -6 5'
+                "
+              />
+            </g>
+          </g>
+        </g>
+      }
+      <g
+        class="hub"
+        [class.active]="selected() === 'region'"
+        [attr.transform]="'translate(' + hub.x + ' ' + hub.y + ')'"
+        role="button"
+        tabindex="0"
+        [attr.aria-label]="l.t('regional') + ' · ' + amounts(data().outputs)"
+        [attr.aria-pressed]="selected() === 'region'"
+        (click)="$event.stopPropagation(); pick('region')"
+        (keydown.enter)="pick('region')"
+        (keydown.space)="$event.preventDefault(); pick('region')"
+      >
+        <title>{{ l.t('regional') }} · {{ amounts(data().outputs) }}</title>
+        <path
+          class="plate"
+          [attr.d]="
+            'M0 15 15 0 H' +
+            hub.width +
+            ' V' +
+            (hub.height - 15) +
+            ' l-15 15 H0 Z'
+          "
+        />
+        <path
+          class="cap"
+          [attr.d]="
+            'M1 15 15 1 H' + (hub.width - 1) + ' V' + (sm ? 46 : 37) + ' H1 Z'
+          "
+        />
+        <text
+          class="heading"
+          [attr.x]="hub.width / 2"
+          text-anchor="middle"
+          [attr.y]="sm ? 32 : 26"
+        >
+          {{ l.t('regional') }}
+        </text>
+        @for (d of hub.main; track d.item; let i = $index) {
+          <g
+            [attr.data-output]="d.item"
+            [attr.transform]="
+              'translate(0 ' + ((sm ? 73 : 62) + i * (sm ? 45 : 44)) + ')'
+            "
+          >
+            @if (!l.items[d.item]) {
+              <use href="#gy-people" x="26" />
+            } @else {
+              <svg
+                x="9"
+                y="-17"
+                width="34"
+                height="34"
+                [attr.viewBox]="l.mapTile(d.item)"
+              >
+                <use href="#gy-atlas" />
+              </svg>
+            }
+            @let name = l.item(d.item);
+            @let rate = l.rate(d.item, d.amount);
+            <text
+              class="output-name"
+              x="48"
+              y="6"
+              [attr.textLength]="
+                name.length * (l.zh ? 2 : 1) > 14 ? (sm ? 132 : 111) : null
+              "
+              lengthAdjust="spacingAndGlyphs"
+            >
+              {{ name }}
+            </text>
+            <text
+              class="output-rate"
+              [attr.x]="hub.width - 12"
+              y="6"
+              text-anchor="end"
+              [attr.textLength]="rate.length > 10 ? (sm ? 108 : 86) : null"
+              lengthAdjust="spacingAndGlyphs"
+            >
+              {{ rate }}
+            </text>
+          </g>
+        }
+        @if (sm && hub.extra.length) {
+          <text
+            class="other"
+            [attr.x]="hub.width / 2"
+            text-anchor="middle"
+            [attr.y]="hub.height - 17"
+          >
+            {{ l.t('moreOutputs', { n: hub.extra.length }) }}
+          </text>
+        } @else {
+          @for (d of hub.extra; track d.item; let i = $index) {
+            <g
+              class="extra"
+              [attr.data-output]="d.item"
+              [attr.transform]="
+                'translate(' +
+                (10 + (i % 2) * 130) +
+                ' ' +
+                (59 + 44 * hub.main.length + 36 * Math.floor(i / 2)) +
+                ')'
+              "
+            >
+              <title>
+                {{ l.item(d.item) }} · {{ l.rate(d.item, d.amount) }}
+              </title>
+              @if (l.items[d.item]) {
+                <svg
+                  y="-13"
+                  width="26"
+                  height="26"
+                  [attr.viewBox]="l.mapTile(d.item)"
+                >
+                  <use href="#gy-atlas" />
+                </svg>
+              } @else {
+                <text
+                  class="resident"
+                  y="4"
+                  textLength="49"
+                  lengthAdjust="spacingAndGlyphs"
+                >
+                  {{ l.item(d.item) }}
+                </text>
+              }
+              <text
+                x="117"
+                y="5"
+                text-anchor="end"
+                [attr.textLength]="
+                  l.rate(d.item, d.amount).length > 10
+                    ? l.items[d.item]
+                      ? 80
+                      : 61
+                    : null
+                "
+                lengthAdjust="spacingAndGlyphs"
+              >
+                {{ l.rate(d.item, d.amount) }}
+              </text>
+            </g>
+          }
+        }
+      </g>
+    </g>
+  </svg>
+  @if (sm) {
+    @let z = local();
+    <svg
+      class="local"
+      role="group"
+      (keydown.escape)="clear()"
+      [attr.viewBox]="'0 0 ' + (z.width + 4) + ' ' + (z.height + 4)"
+      [attr.aria-label]="l.site(z.site.id)"
+    >
+      <g
+        lab-map-station
+        transform="translate(2 2)"
+        [zone]="z"
+        [ui]="l"
+        [residents]="plan().sites[z.site.id].population"
+        [selected]="selected()"
+        [connected]="connected().steps"
+        (pick)="pick($event, z.site.id)"
+      />
+    </svg>
+  }
+  @if (details(); as info) {
+    <div class="inspection" aria-live="polite">
+      <strong>{{ info.title }}</strong>
+      @if (info.options; as options) {
+        <select
+          #choice
+          class="input"
+          [attr.aria-label]="info.title"
+          (change)="breakdownItem.set(choice.value)"
+        >
+          @for (o of options; track o.item) {
+            <option [value]="o.item" [selected]="o.item === info.item">
+              {{ l.item(o.item) }} · {{ l.rate(o.item, o.amount) }}
+            </option>
+          }
+        </select>
+      }
+      @if (info.outputs; as outputs) {
+        <span>{{ amounts(outputs) }}</span>
+      }
+      @for (row of info.rows; track $index) {
+        <span>{{ row }}</span>
+      }
+      <button
+        type="button"
+        labButton
+        [faIcon]="icons.faXmark"
+        [attr.aria-label]="l.t('close')"
+        (click)="clear()"
+      ></button>
+    </div>
+  }
+  @if (sm && data().trucks.length) {
+    <div class="mobile-fleet">
+      @for (t of data().trucks; track t.truck) {
+        <button
+          type="button"
+          [attr.data-color]="t.color"
+          [class.active]="connected().trucks.has(t.truck)"
+          [attr.aria-pressed]="selected() === 'vehicle/' + t.truck"
+          (click)="selectTruck(t)"
+        >
+          <strong>{{ l.t('truckNumber', { n: t.truck }) }}</strong>
+          <span>{{ l.site(t.from) }} → {{ l.site(t.to) }}</span>
+          <span class="cargo"
+            ><i [style.background-position]="l.tile(t.item)"></i
+            >{{ l.item(t.item) }} · {{ l.rate(t.item, t.rate) }}</span
+          >
+          <b>{{ l.t('slotUse', { used: t.slots, total: t.capacity }) }}</b>
+        </button>
+      }
+    </div>
+  }
+  @if (data().trucks.length) {
+    <p class="note">
+      {{
+        l.t('vehicleNote', {
+          n: l.data.trade.slotSize,
+          seconds: l.data.trade.seconds,
+        })
+      }}
+    </p>
+  }
+</section>

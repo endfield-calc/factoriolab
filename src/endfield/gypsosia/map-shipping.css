@@ -1,0 +1,135 @@
+.frame {
+  --paint: #e2e7ee;
+}
+
+.lane {
+  outline: none;
+  color: var(--paint);
+  cursor: pointer;
+}
+
+.lane.muted:not(:focus-visible, :hover) {
+  opacity: 0.48;
+}
+
+.road,
+.direction {
+  fill: none;
+  stroke: currentcolor;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.road {
+  opacity: 0.72;
+}
+
+.terminals {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+
+.direction {
+  stroke-width: 3;
+}
+
+.lane.active .road,
+.lane:focus-visible .road,
+.lane:hover .road {
+  stroke-width: 4;
+  opacity: 1;
+}
+
+.hit {
+  fill: transparent;
+}
+
+.cover {
+  fill: #171c20;
+}
+
+.truck-no,
+.freight-rate,
+.freight-slot,
+.index {
+  font-weight: 650;
+}
+
+.freight-label {
+  fill: #eef5fa;
+  font-size: 15px;
+}
+
+.truck-no,
+.freight-rate {
+  font-size: 16px;
+}
+
+.freight-slot {
+  font-size: 14px;
+}
+
+.index {
+  font-size: 22px;
+  paint-order: stroke;
+  stroke: #151b20;
+  stroke-width: 6;
+}
+
+.slot {
+  stroke: currentcolor;
+  stroke-width: 1;
+  fill: none;
+}
+
+.slot.loaded {
+  fill: currentcolor;
+}
+
+.mobile-fleet button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 0.5rem;
+  align-items: center;
+  margin-top: 6px;
+  border-inline-start: 3px solid var(--paint);
+  background: var(--panel);
+  padding: 6px 8px;
+  width: 100%;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.mobile-fleet .active {
+  outline: 1px solid var(--paint);
+}
+
+.mobile-fleet strong,
+.mobile-fleet b {
+  white-space: nowrap;
+  color: var(--paint);
+}
+
+.mobile-fleet span {
+  text-align: start;
+}
+
+.mobile-fleet b {
+  grid-area: 2/1;
+}
+
+.cargo {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.cargo i {
+  flex: none;
+  background: var(--atlas) no-repeat;
+  background-size: 3200% 100%;
+  width: 24px;
+  height: 24px;
+}

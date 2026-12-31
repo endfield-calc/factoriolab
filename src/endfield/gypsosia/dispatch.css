@@ -8,34 +8,6 @@
   content: '';
 }
 
-[data-color='green'] {
-  --paint: #62c69a;
-}
-
-[data-color='yellow'] {
-  --paint: #e5bd4d;
-}
-
-[data-color='red'] {
-  --paint: #ed7069;
-}
-
-[data-color='purple'] {
-  --paint: #b599f0;
-}
-
-[data-color='blue'] {
-  --paint: #6fafff;
-}
-
-[data-color='magenta'] {
-  --paint: #e887f6;
-}
-
-[data-color='orange'] {
-  --paint: #ffae6b;
-}
-
 .compartments {
   display: flex;
   flex-wrap: wrap;

@@ -1,0 +1,171 @@
+.station {
+  font-size: 14px;
+  fill: #f2f4f4;
+}
+
+.district,
+.step {
+  outline: none;
+  cursor: pointer;
+}
+
+.ground {
+  fill: #1b2126;
+  fill-opacity: 0.93;
+  stroke: #526069;
+  stroke-width: 1.4;
+}
+
+.terrain {
+  fill: none;
+  stroke: #8da3ae;
+  stroke-width: 3;
+  opacity: 0.105;
+  pointer-events: none;
+}
+
+.terrain use {
+  fill: url('#gy-hatch');
+  stroke-width: 2;
+}
+
+.bracket {
+  fill: none;
+  stroke: #aebcc3;
+  stroke-width: 2;
+}
+
+.active .ground,
+.district:hover .bracket,
+.district:focus-visible .ground {
+  stroke: var(--highlight);
+  stroke-width: 2.5;
+}
+
+.name {
+  font-size: 20px;
+  font-weight: 650;
+}
+
+.census,
+.empty {
+  fill: #becbd1;
+  white-space: pre;
+}
+
+.empty {
+  font-size: 16px;
+}
+
+.revenue {
+  fill: #f4d988;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.compact .name {
+  font-size: 24px;
+}
+
+.compact .census {
+  font-size: 21px;
+}
+
+.off {
+  opacity: 0.56;
+}
+
+.off .district {
+  cursor: default;
+}
+
+.divider {
+  fill: none;
+  stroke: #455057;
+}
+
+.hit {
+  fill: transparent;
+}
+
+.socket {
+  fill: #2c343a;
+  stroke: #64737a;
+}
+
+.inbound .socket {
+  stroke: #80d4e6;
+  stroke-width: 2;
+  stroke-dasharray: 4 2;
+}
+
+.connected .socket {
+  fill: #4b4123;
+}
+
+.connected .socket,
+.selected .socket,
+.step:hover .socket,
+.step:focus-visible .socket {
+  stroke: var(--highlight);
+  stroke-width: 2.5;
+}
+
+.label,
+.rate,
+.quantity {
+  paint-order: stroke;
+  stroke: #181e22;
+  stroke-width: 3.5px;
+  stroke-linejoin: round;
+  font-weight: 550;
+}
+
+.quantity {
+  font-size: 13px;
+  font-weight: 700;
+  fill: #ffe78a;
+}
+
+.rate {
+  fill: #c1d7e2;
+}
+
+.inbound .quantity,
+.inbound .rate {
+  fill: #8ee5fa;
+}
+
+.wire {
+  fill: none;
+  stroke: #91abb7;
+  stroke-width: 1.8;
+}
+
+.wire[data-kind='raw'] {
+  stroke: #84cabe;
+}
+
+.wire[data-kind='resident'] {
+  stroke: #d9ae80;
+}
+
+.wire[data-kind='intermediate'] {
+  stroke: #88b9e0;
+}
+
+.wire.lit,
+.tick {
+  stroke: var(--highlight);
+  stroke-width: 2.5;
+  fill: none;
+}
+
+.muted {
+  opacity: 0.4;
+}
+
+.deliveries {
+  fill: #fce6a0;
+  font-weight: 550;
+}

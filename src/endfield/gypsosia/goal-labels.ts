@@ -77,6 +77,10 @@ export class GoalLabels {
   tile(id: string): string {
     return this.icon(this.items[id]?.icon ?? this.data.housing.icon);
   }
+  mapTile(id: string): string {
+    const icon = this.items[id]?.icon ?? this.data.housing.icon;
+    return `${icon * 64} 0 64 64`;
+  }
   source(ref: string): string {
     const [id, time] = ref.split(' ');
     const [minutes, seconds] = time.split(':').map(Number);

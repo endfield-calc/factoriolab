@@ -360,21 +360,64 @@
           [hasIncomeGoal]="!!needs()?.dust"
           (add)="addGoal($event)"
         />
+        @let selected = view();
         <lab-gypsosia-freight
           [ui]="l"
           [goals]="g"
           [plan]="result.plan"
           [ledger]="result.ledger"
+          [compact]="selected === 'flow' && showMap()"
           (limits)="showLimits()"
         />
-        @let selected = view();
         @if (selected === 'flow') {
-          <lab-gypsosia-flow
-            [(detailed)]="showDetails"
-            [graph]="result.graph"
-            [ui]="l"
-            [plan]="result.plan"
-          />
+          <ng-template #picker>
+            <div
+              role="group"
+              [attr.aria-label]="l.t('flow')"
+              class="flow-picker flex"
+            >
+              <button
+                type="button"
+                labButton
+                rounded="start"
+                text="autoGy.mapView"
+                [faIcon]="icons.faMap"
+                [color]="showMap() ? 'brand' : 'gray'"
+                [attr.aria-pressed]="showMap()"
+                (click)="showMap.set(true)"
+              ></button>
+              <button
+                type="button"
+                labButton
+                rounded="end"
+                class="-ms-px"
+                text="autoGy.chainView"
+                [faIcon]="icons.faDiagramProject"
+                [color]="showMap() ? 'gray' : 'brand'"
+                [attr.aria-pressed]="!showMap()"
+                (click)="showMap.set(false)"
+              ></button>
+            </div>
+          </ng-template>
+          @if (showMap()) {
+            <lab-gypsosia-map
+              [graph]="result.graph"
+              [ui]="l"
+              [goals]="g"
+              [ledger]="result.ledger"
+              [plan]="result.plan"
+            >
+              <ng-container [ngTemplateOutlet]="picker" />
+            </lab-gypsosia-map>
+          } @else {
+            <div class="mb-2"><ng-container [ngTemplateOutlet]="picker" /></div>
+            <lab-gypsosia-flow
+              [(detailed)]="showDetails"
+              [graph]="result.graph"
+              [ui]="l"
+              [plan]="result.plan"
+            />
+          }
         } @else {
           <lab-gypsosia-build
             [view]="selected"
